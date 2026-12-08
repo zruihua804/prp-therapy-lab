@@ -1,0 +1,50 @@
+export type TreatmentModalityId = 'prp' | 'ha' | 'steroid' | 'prolotherapy';
+
+export interface ModalityPortMeta {
+  id: TreatmentModalityId;
+  shortLabel: string;
+  fullName: string;
+  status: 'active' | 'planned';
+  scopeTag: string;
+  briefNote: string;
+  primaryRole: string;
+}
+
+export const TREATMENT_MODALITIES: ModalityPortMeta[] = [
+  {
+    id: 'prp',
+    shortLabel: 'PRP',
+    fullName: '富血小板血浆 (PRP)',
+    status: 'active',
+    scopeTag: '自体生物修复',
+    briefNote: '利用自体高浓度血小板释放生长与抗炎因子，促进部分损伤组织重塑与关节内稳态恢复。',
+    primaryRole: '结构修复 · 抗炎调节 · 支架缓释',
+  },
+  {
+    id: 'ha',
+    shortLabel: '玻璃酸钠',
+    fullName: '玻璃酸钠（关节腔黏弹性补充）',
+    status: 'planned',
+    scopeTag: '端口预留 · 润滑缓冲',
+    briefNote: '关节腔内机械润滑与震荡缓冲，减轻关节面摩擦并保护残留软骨（该模块 3D 演示端口已预留）。',
+    primaryRole: '关节润滑 · 机械减震',
+  },
+  {
+    id: 'steroid',
+    shortLabel: '类固醇',
+    fullName: '糖皮质激素（局部抗炎阻滞）',
+    status: 'planned',
+    scopeTag: '端口预留 · 急性抗炎',
+    briefNote: '强效快速抑制急性局部炎症渗出与疼痛传导，多用于短期症状控制，不直接促进胶原再生（该模块 3D 演示端口已预留）。',
+    primaryRole: '快速控炎 · 短期镇痛',
+  },
+  {
+    id: 'prolotherapy',
+    shortLabel: '高渗葡萄糖',
+    fullName: '高渗葡萄糖增生疗法 (Prolotherapy)',
+    status: 'planned',
+    scopeTag: '端口预留 · 韧带增稳',
+    briefNote: '通过高渗局部刺激诱发轻度可控愈合反应，多用于韧带/腱骨附着点松弛性疼痛增稳（该模块 3D 演示端口已预留）。',
+    primaryRole: '韧带附着点强化 · 力学增稳',
+  },
+];
