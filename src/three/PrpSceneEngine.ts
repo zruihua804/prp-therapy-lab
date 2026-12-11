@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { TreatmentModalityId } from '../data/modalities';
 import type { ChapterId, IndicationId, MechanismLayerId, PrpFormulation } from '../data/prpData';
 import type { HaChapterId, HaFormulation, HaIndicationId, HaLayerId } from '../data/haData';
+import type { ProloChapterId, ProloMode, ProloSiteId } from '../data/proloData';
 import type { HealingPhaseId } from '../model/efficacyModel';
 import { PreparationScene } from './scenes/PreparationScene';
 import { MechanismScene } from './scenes/MechanismScene';
@@ -11,6 +12,8 @@ import { IndicationsScene } from './scenes/IndicationsScene';
 import { HaProcedureScene } from './scenes/HaProcedureScene';
 import { HaMechanismScene } from './scenes/HaMechanismScene';
 import { HaIndicationsScene } from './scenes/HaIndicationsScene';
+import { ProloLabScene } from './scenes/ProloLabScene';
+import { ProloSitesScene } from './scenes/ProloSitesScene';
 
 export interface CameraPreset {
   id: string;
@@ -49,6 +52,16 @@ export interface EngineSceneParams {
   haShowNeedle: boolean;
   haIndicationViewMode: IndicationViewMode;
   haTimelineDay: number;
+  // Prolotherapy (高渗葡萄糖)
+  proloChapter: ProloChapterId;
+  proloMode: ProloMode;
+  proloSessionProgress: number;
+  proloStressTest: boolean;
+  proloViewMode: MechViewMode;
+  proloSiteId: ProloSiteId;
+  proloSiteProgress: number;
+  proloShowNeedle: boolean;
+  proloSiteViewMode: IndicationViewMode;
 }
 
 export class PrpSceneEngine {
@@ -69,6 +82,9 @@ export class PrpSceneEngine {
   private haMechanismScene: HaMechanismScene;
   private haIndicationsScene: HaIndicationsScene;
 
+  private proloLabScene: ProloLabScene;
+  private proloSitesScene: ProloSitesScene;
+
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerDownPos = { x: 0, y: 0 };
@@ -76,6 +92,7 @@ export class PrpSceneEngine {
   private onDoubleClickPaneCallback?: (side: 'left' | 'right') => void;
   private onToggleMechViewModeCallback?: (nextMode: MechViewMode) => void;
   private onToggleHaViewModeCallback?: (nextMode: MechViewMode) => void;
+  private onToggleProloViewModeCallback?: (nextMode: MechViewMode) => void;
 
   private rafId: number | null = null;
   private clock = new THREE.Clock();
@@ -91,7 +108,8 @@ export class PrpSceneEngine {
     onInspect?: (inspectId: string | null) => void,
     onDoubleClickPane?: (side: 'left' | 'right') => void,
     onToggleMechViewMode?: (nextMode: MechViewMode) => void,
-    onToggleHaViewMode?: (nextMode: MechViewMode) => void
+    onToggleHaViewMode?: (nextMode: MechViewMode) => void,
+    onToggleProloViewMode?: (nextMode: MechViewMode) => void
   ) {
     this.container = container;
     this.params = { ...initialParams };
@@ -99,6 +117,7 @@ export class PrpSceneEngine {
     this.onDoubleClickPaneCallback = onDoubleClickPane;
     this.onToggleMechViewModeCallback = onToggleMechViewMode;
     this.onToggleHaViewModeCallback = onToggleHaViewMode;
+    this.onToggleProloViewModeCallback = onToggleProloViewMode;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -141,12 +160,17 @@ export class PrpSceneEngine {
     this.haMechanismScene = new HaMechanismScene();
     this.haIndicationsScene = new HaIndicationsScene();
 
+    this.proloLabScene = new ProloLabScene();
+    this.proloSitesScene = new ProloSitesScene();
+
     this.rootGroup.add(this.prepScene.group);
     this.rootGroup.add(this.mechScene.group);
     this.rootGroup.add(this.indicationsScene.group);
     this.rootGroup.add(this.haProcedureScene.group);
     this.rootGroup.add(this.haMechanismScene.group);
     this.rootGroup.add(this.haIndicationsScene.group);
+    this.rootGroup.add(this.proloLabScene.group);
+    this.rootGroup.add(this.proloSitesScene.group);
 
     this.syncVisibility();
     this.applyDefaultCamera(initialParams.chapter, initialParams.indicationId, initialParams.mechViewMode);
@@ -192,10 +216,11 @@ export class PrpSceneEngine {
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
-    // Split-screen double-click maximize/restore (PRP Chapter 3 or HA Chapter 3)
+    // Split-screen double-click maximize/restore (PRP Ch3, HA Ch3, or Prolo Ch2)
     const inSplitChapter =
       (this.params.modality === 'prp' && this.params.chapter === 'indications') ||
-      (this.params.modality === 'ha' && this.params.haChapter === 'ha_indications');
+      (this.params.modality === 'ha' && this.params.haChapter === 'ha_indications') ||
+      (this.params.modality === 'prolotherapy' && this.params.proloChapter === 'prolo_sites');
 
     if (inSplitChapter && this.onDoubleClickPaneCallback) {
       const side = e.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
@@ -262,6 +287,39 @@ export class PrpSceneEngine {
           curr = curr.parent;
         }
       }
+      return;
+    }
+
+    // Prolotherapy Lab Macro <-> Micro double-click (in hypertonic mode)
+    if (
+      this.params.modality === 'prolotherapy' &&
+      this.params.proloChapter === 'prolo_lab' &&
+      this.params.proloMode === 'hypertonic' &&
+      this.onToggleProloViewModeCallback
+    ) {
+      if (this.params.proloViewMode === 'micro') {
+        this.onToggleProloViewModeCallback('macro');
+        return;
+      }
+      this.updatePointerNdc(e.clientX, e.clientY, rect);
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      const hits = this.raycaster.intersectObjects(this.proloLabScene.group.children, true);
+      const proloIds = new Set(['prolo_enthesis', 'prolo_lax_ligament', 'prolo_osmotic_signal']);
+      for (const h of hits) {
+        if (!h.object.visible) continue;
+        let curr: THREE.Object3D | null = h.object;
+        while (curr && curr !== this.proloLabScene.group) {
+          if (!curr.visible) break;
+          if (
+            curr.userData?.proloDoubleClickTarget === true ||
+            (typeof curr.userData?.inspectId === 'string' && proloIds.has(curr.userData.inspectId))
+          ) {
+            this.onToggleProloViewModeCallback('micro');
+            return;
+          }
+          curr = curr.parent;
+        }
+      }
     }
   };
 
@@ -301,7 +359,10 @@ export class PrpSceneEngine {
         this.params.indicationViewMode === 'split') ||
       (this.params.modality === 'ha' &&
         this.params.haChapter === 'ha_indications' &&
-        this.params.haIndicationViewMode === 'split');
+        this.params.haIndicationViewMode === 'split') ||
+      (this.params.modality === 'prolotherapy' &&
+        this.params.proloChapter === 'prolo_sites' &&
+        this.params.proloSiteViewMode === 'split');
 
     if (isSplit) {
       const relX = clientX - rect.left;
@@ -334,6 +395,11 @@ export class PrpSceneEngine {
   }
 
   private getActiveGroup(): THREE.Group {
+    if (this.params.modality === 'prolotherapy') {
+      return this.params.proloChapter === 'prolo_lab'
+        ? this.proloLabScene.group
+        : this.proloSitesScene.group;
+    }
     if (this.params.modality === 'ha') {
       switch (this.params.haChapter) {
         case 'ha_procedure':
@@ -355,8 +421,9 @@ export class PrpSceneEngine {
   }
 
   private syncVisibility(): void {
-    const isPrp = this.params.modality !== 'ha';
+    const isPrp = this.params.modality === 'prp' || this.params.modality === 'steroid';
     const isHa = this.params.modality === 'ha';
+    const isProlo = this.params.modality === 'prolotherapy';
 
     this.prepScene.group.visible = isPrp && this.params.chapter === 'preparation';
     this.mechScene.group.visible = isPrp && this.params.chapter === 'mechanism';
@@ -365,6 +432,9 @@ export class PrpSceneEngine {
     this.haProcedureScene.group.visible = isHa && this.params.haChapter === 'ha_procedure';
     this.haMechanismScene.group.visible = isHa && this.params.haChapter === 'ha_mechanism';
     this.haIndicationsScene.group.visible = isHa && this.params.haChapter === 'ha_indications';
+
+    this.proloLabScene.group.visible = isProlo && this.params.proloChapter === 'prolo_lab';
+    this.proloSitesScene.group.visible = isProlo && this.params.proloChapter === 'prolo_sites';
   }
 
   public updateParams(next: EngineSceneParams): void {
@@ -378,14 +448,44 @@ export class PrpSceneEngine {
     const haIndChanged = next.haIndicationId !== prev.haIndicationId;
     const haViewChanged = next.haViewMode !== prev.haViewMode;
 
+    const proloChapterChanged = next.proloChapter !== prev.proloChapter;
+    const proloModeChanged = next.proloMode !== prev.proloMode;
+    const proloSiteChanged = next.proloSiteId !== prev.proloSiteId;
+    const proloViewChanged = next.proloViewMode !== prev.proloViewMode;
+
     this.params = { ...next };
     this.syncVisibility();
     this.mechScene.setViewMode(next.mechViewMode);
     this.haMechanismScene.setViewMode(next.haViewMode);
+    this.proloLabScene.setViewMode(next.proloViewMode);
 
     const isMicroPrp = next.modality === 'prp' && next.chapter === 'mechanism' && next.mechViewMode === 'micro';
     const isMicroHa = next.modality === 'ha' && next.haChapter === 'ha_mechanism' && next.haViewMode === 'micro';
-    this.controls.minDistance = isMicroPrp || isMicroHa ? 1.8 : 2.4;
+    const isMicroProlo =
+      next.modality === 'prolotherapy' &&
+      next.proloChapter === 'prolo_lab' &&
+      next.proloMode === 'hypertonic' &&
+      next.proloViewMode === 'micro';
+    this.controls.minDistance = isMicroPrp || isMicroHa || isMicroProlo ? 1.8 : 2.4;
+
+    if (next.modality === 'prolotherapy') {
+      if (modalityChanged || proloChapterChanged || proloModeChanged) {
+        this.applyDefaultProloCamera(next.proloChapter, next.proloMode, next.proloSiteId, next.proloViewMode);
+      } else if (next.proloChapter === 'prolo_sites' && proloSiteChanged) {
+        this.applyDefaultProloCamera('prolo_sites', next.proloMode, next.proloSiteId, next.proloViewMode);
+      } else if (next.proloChapter === 'prolo_lab' && proloViewChanged) {
+        if (next.proloViewMode === 'micro') {
+          this.camera.position.set(0.3, 1.5, 5.6);
+          this.controls.target.set(0, 0, 0);
+          this.applyDefaultProloCamera('prolo_lab', next.proloMode, next.proloSiteId, 'micro');
+        } else {
+          this.camera.position.set(0.5, 0.4, 3.2);
+          this.controls.target.set(0, 0, 0);
+          this.applyDefaultProloCamera('prolo_lab', next.proloMode, next.proloSiteId, 'macro');
+        }
+      }
+      return;
+    }
 
     if (next.modality === 'ha') {
       if (modalityChanged || haChapterChanged) {
@@ -443,6 +543,90 @@ export class PrpSceneEngine {
     if (presets.length > 0) {
       this.setCameraPreset(presets[0]);
     }
+  }
+
+  public applyDefaultProloCamera(
+    proloChapter: ProloChapterId,
+    proloMode: ProloMode,
+    proloSiteId: ProloSiteId,
+    proloViewMode: MechViewMode = this.params.proloViewMode
+  ): void {
+    const presets = this.getProloCameraPresets(proloChapter, proloMode, proloSiteId, proloViewMode);
+    if (presets.length > 0) {
+      this.setCameraPreset(presets[0]);
+    }
+  }
+
+  public getProloCameraPresets(
+    proloChapter: ProloChapterId,
+    proloMode: ProloMode,
+    proloSiteId: ProloSiteId,
+    proloViewMode: MechViewMode = 'macro'
+  ): CameraPreset[] {
+    if (proloChapter === 'prolo_lab') {
+      if (proloMode === 'pit5') {
+        return [
+          { id: 'pit_overview', label: '水分离全景', position: [0.15, 1.35, 5.1], target: [0, 0, 0] },
+          { id: 'pit_tunnel', label: '筋膜通道特写', position: [0.2, 0.65, 3.15], target: [0, 0.05, 0] },
+          { id: 'pit_axial', label: '神经纵剖面', position: [3.2, 1.2, 2.7], target: [0, 0, 0] },
+        ];
+      }
+      if (proloViewMode === 'micro') {
+        return [
+          { id: 'prolo_micro_front', label: '止点信号全景', position: [0.1, 1.05, 4.95], target: [-0.25, 0, 0] },
+          { id: 'prolo_micro_enthesis', label: '附着点特写', position: [-0.75, 0.75, 3.25], target: [-0.75, 0, 0] },
+          { id: 'prolo_micro_side', label: '胶原纵览', position: [2.4, 1.45, 3.4], target: [-0.2, 0, 0] },
+        ];
+      }
+      return [
+        { id: 'prolo_rig_front', label: '韧带应力全景', position: [0.35, 0.35, 5.55], target: [0, 0, 0] },
+        { id: 'prolo_rig_top', label: '上止点锚区', position: [0.65, 1.55, 3.25], target: [0, 1.2, 0.1] },
+        { id: 'prolo_rig_side', label: '侧方晃动位', position: [4.6, 0.35, 1.65], target: [0, 0, 0] },
+      ];
+    }
+
+    // prolo_sites
+    if (proloSiteId === 'ankle_laxity') {
+      return [
+        { id: 'ankle_antlat', label: '外踝前外位', position: [-3.8, 0.72, 3.15], target: [0, 0.02, 0] },
+        { id: 'ankle_lat', label: '外踝正侧位', position: [-4.2, 0.35, 0.5], target: [0, 0, 0] },
+        { id: 'ankle_ant', label: '正前对比', position: [-0.85, 0.72, 4.25], target: [0, 0, 0] },
+      ];
+    }
+    if (proloSiteId === 'si_ligament') {
+      return [
+        { id: 'si_postobq', label: '骨盆后斜位', position: [-2.6, 1.05, -4.4], target: [-0.2, 0, 0] },
+        { id: 'si_direct', label: '骶髂正后', position: [-0.3, 0.65, -4.8], target: [-0.15, 0, 0] },
+        { id: 'si_top', label: '骨盆俯视', position: [0, 4.6, -1.8], target: [0, 0, 0] },
+      ];
+    }
+    if (proloSiteId === 'knee_mcl') {
+      return [
+        { id: 'mcl_med', label: '膝内侧全貌', position: [3.65, 0.45, 2.35], target: [0, 0.02, 0] },
+        { id: 'mcl_front', label: '正前视角', position: [0.3, 0.45, 4.15], target: [0, 0.02, 0] },
+        { id: 'mcl_close', label: '内上髁止点', position: [3.15, 0.65, 1.05], target: [0.25, 0.25, 0] },
+      ];
+    }
+    if (proloSiteId === 'lumbar_ligament') {
+      return [
+        { id: 'lumbar_obq', label: '腰椎右后斜', position: [-3.1, 0.85, -4.0], target: [0, 0.02, 0] },
+        { id: 'lumbar_post', label: '后柱韧带正位', position: [-0.3, 0.55, -4.45], target: [0, 0, 0] },
+        { id: 'lumbar_lat', label: '右侧位', position: [-4.4, 0.45, -0.3], target: [0, 0, 0] },
+      ];
+    }
+    if (proloSiteId === 'plantar_enthesis') {
+      return [
+        { id: 'plantar_med', label: '足底内侧位', position: [3.35, -0.85, 2.55], target: [0, -0.05, 0] },
+        { id: 'plantar_inf', label: '足底仰视', position: [0.3, -3.55, 2.2], target: [0, 0, 0] },
+        { id: 'plantar_arch', label: '内侧纵弓', position: [4.15, 0.15, 0.8], target: [0, 0, 0] },
+      ];
+    }
+    // pit_nerve
+    return [
+      { id: 'pit_lat_ant', label: '小腿前外神经位', position: [-3.4, 0.5, 2.95], target: [-0.25, 0.05, 0] },
+      { id: 'pit_lat', label: '外侧卡压特写', position: [-3.8, 0.35, 0.6], target: [-0.25, 0.05, 0] },
+      { id: 'pit_ant', label: '正前视角', position: [-0.6, 0.45, 4.0], target: [-0.25, 0.05, 0] },
+    ];
   }
 
   public setCameraPreset(preset: CameraPreset): void {
@@ -679,6 +863,43 @@ export class PrpSceneEngine {
 
       const w = this.container.clientWidth || 800;
       const h = this.container.clientHeight || 600;
+
+      if (this.params.modality === 'prolotherapy') {
+        if (this.params.proloChapter === 'prolo_lab') {
+          this.renderSinglePass(w, h, () =>
+            this.proloLabScene.update(
+              this.params.proloMode,
+              this.params.proloSessionProgress,
+              this.params.proloStressTest,
+              this.params.proloViewMode,
+              elapsed
+            )
+          );
+        } else if (this.params.proloChapter === 'prolo_sites') {
+          if (this.params.proloSiteViewMode === 'split') {
+            this.renderSplitPass(w, h, (mode) =>
+              this.proloSitesScene.update(
+                this.params.proloSiteId,
+                this.params.proloSiteProgress,
+                this.params.proloShowNeedle,
+                mode,
+                elapsed
+              )
+            );
+          } else {
+            this.renderSinglePass(w, h, () =>
+              this.proloSitesScene.update(
+                this.params.proloSiteId,
+                this.params.proloSiteProgress,
+                this.params.proloShowNeedle,
+                this.params.proloSiteViewMode === 'untreated' ? 'untreated' : 'treated',
+                elapsed
+              )
+            );
+          }
+        }
+        return;
+      }
 
       if (this.params.modality === 'ha') {
         if (this.params.haChapter === 'ha_procedure') {

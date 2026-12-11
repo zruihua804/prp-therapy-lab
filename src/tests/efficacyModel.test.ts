@@ -8,6 +8,13 @@ import {
   evaluateHaMetricsAtDay,
 } from '../data/haData';
 import {
+  PROLO_CHAPTER_META,
+  PROLO_SESSIONS,
+  PROLO_SITES,
+  evaluatePitMetrics,
+  evaluateProloMetrics,
+} from '../data/proloData';
+import {
   CENTRIFUGAL_LAYERS,
   CHAPTER_META,
   INDICATIONS,
@@ -18,12 +25,35 @@ import {
 import { dayToProgress, evaluateEfficacyAtDay, formatDayLabel, progressToDay } from '../model/efficacyModel';
 
 describe('PRP Efficacy Model, Modalities & Clinical Data', () => {
-  it('exposes PRP & HA active plus Steroid and Prolotherapy clinic injection modality ports', () => {
+  it('exposes PRP, HA & Prolotherapy active plus Steroid clinic injection modality port', () => {
     const ids = TREATMENT_MODALITIES.map((m) => m.id);
     expect(ids).toEqual(['prp', 'ha', 'steroid', 'prolotherapy']);
     expect(TREATMENT_MODALITIES.find((m) => m.id === 'prp')?.status).toBe('active');
     expect(TREATMENT_MODALITIES.find((m) => m.id === 'ha')?.status).toBe('active');
-    expect(TREATMENT_MODALITIES.filter((m) => m.status === 'planned')).toHaveLength(2);
+    expect(TREATMENT_MODALITIES.find((m) => m.id === 'prolotherapy')?.status).toBe('active');
+    expect(TREATMENT_MODALITIES.filter((m) => m.status === 'planned')).toHaveLength(1);
+  });
+
+  it('covers Prolotherapy 2-chapter studio, 5 session milestones, 6 sites, and PIT metrics', () => {
+    expect(PROLO_CHAPTER_META.map((c) => c.id)).toEqual(['prolo_lab', 'prolo_sites']);
+    expect(PROLO_SESSIONS).toHaveLength(5);
+    expect(PROLO_SITES.map((s) => s.id)).toEqual([
+      'ankle_laxity',
+      'si_ligament',
+      'knee_mcl',
+      'lumbar_ligament',
+      'plantar_enthesis',
+      'pit_nerve',
+    ]);
+    const base = evaluateProloMetrics(0);
+    const done = evaluateProloMetrics(1);
+    expect(done.tightness).toBeGreaterThan(base.tightness + 40);
+    expect(done.laxityWobble).toBeLessThan(base.laxityWobble - 40);
+
+    const pit0 = evaluatePitMetrics(0);
+    const pit1 = evaluatePitMetrics(1);
+    expect(pit1.tunnelSpace).toBeGreaterThan(pit0.tunnelSpace + 40);
+    expect(pit1.nerveFiring).toBeLessThan(pit0.nerveFiring - 40);
   });
 
   it('covers HA chapters, stages, mechanism pillars, 6 clinic sites, and day metrics', () => {

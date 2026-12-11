@@ -14,6 +14,7 @@ interface EfficacyChartProps {
   showBioSubcurves: boolean;
   onToggleBioSubcurves: () => void;
   headerExtra?: React.ReactNode;
+  defaultShowProlotherapy?: boolean;
 }
 
 type CurveKey = 'prp' | 'steroid' | 'ha' | 'prolotherapy' | 'rest';
@@ -25,14 +26,15 @@ export const EfficacyChart: React.FC<EfficacyChartProps> = ({
   showBioSubcurves,
   onToggleBioSubcurves,
   headerExtra,
+  defaultShowProlotherapy = false,
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [visibleCurves, setVisibleCurves] = useState<Record<CurveKey, boolean>>({
     prp: true,
     steroid: true,
-    ha: true,
-    prolotherapy: false,
+    ha: !defaultShowProlotherapy,
+    prolotherapy: defaultShowProlotherapy,
     rest: false,
   });
 
@@ -222,6 +224,9 @@ export const EfficacyChart: React.FC<EfficacyChartProps> = ({
         <line x1={currX} y1={padT} x2={currX} y2={padT + plotH} stroke="var(--gold)" strokeWidth="1.4" />
         {visibleCurves.prp && (
           <circle cx={currX} cy={toY(currSnap.prp)} r="4.5" fill="var(--gold)" stroke="#0f172a" strokeWidth="1.6" />
+        )}
+        {visibleCurves.prolotherapy && (
+          <circle cx={currX} cy={toY(currSnap.prolotherapy)} r="4.2" fill="#2dd4bf" stroke="#0f172a" strokeWidth="1.4" />
         )}
         {visibleCurves.steroid && (
           <circle cx={currX} cy={toY(currSnap.steroid)} r="3.5" fill="#94a3b8" stroke="#0f172a" strokeWidth="1.1" />

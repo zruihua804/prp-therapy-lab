@@ -41,10 +41,10 @@ export const TREATMENT_MODALITIES: ModalityPortMeta[] = [
   {
     id: 'prolotherapy',
     shortLabel: '高渗葡萄糖',
-    fullName: '高渗葡萄糖增生疗法 (Prolotherapy)',
-    status: 'planned',
-    scopeTag: '端口预留 · 韧带增稳',
-    briefNote: '通过高渗局部刺激诱发轻度可控愈合反应，多用于韧带/腱骨附着点松弛性疼痛增稳（该模块 3D 演示端口已预留）。',
-    primaryRole: '韧带附着点强化 · 力学增稳',
+    fullName: '高渗葡萄糖（韧带增生加固与 5% 神经水分离）',
+    status: 'active',
+    scopeTag: '韧带加固 · 神经水分离',
+    briefNote: '12.5%–25% 高渗加固松弛韧带与肌腱止点；5% 等渗温和神经水分离缓解浅表卡压痛。',
+    primaryRole: '松弛韧带收紧 · 止点增厚 · 5% 神经松解',
   },
 ];

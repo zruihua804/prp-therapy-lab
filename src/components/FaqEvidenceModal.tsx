@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AlertTriangle, BookOpen, HelpCircle, ShieldCheck, X } from 'lucide-react';
 import type { TreatmentModalityId } from '../data/modalities';
 import { HA_CARE_GUIDELINES, HA_CLINICAL_REFERENCES, HA_PATIENT_FAQS } from '../data/haData';
+import { PROLO_CARE_GUIDELINES, PROLO_CLINICAL_REFERENCES, PROLO_PATIENT_FAQS } from '../data/proloData';
 import { CARE_GUIDELINES, CLINICAL_REFERENCES, PATIENT_FAQS } from '../data/prpData';
 
 interface FaqEvidenceModalProps {
@@ -22,9 +23,10 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
   if (!open) return null;
 
   const isHa = modality === 'ha';
-  const faqs = isHa ? HA_PATIENT_FAQS : PATIENT_FAQS;
-  const guidelines = isHa ? HA_CARE_GUIDELINES : CARE_GUIDELINES;
-  const refs = isHa ? HA_CLINICAL_REFERENCES : CLINICAL_REFERENCES;
+  const isProlo = modality === 'prolotherapy';
+  const faqs = isHa ? HA_PATIENT_FAQS : isProlo ? PROLO_PATIENT_FAQS : PATIENT_FAQS;
+  const guidelines = isHa ? HA_CARE_GUIDELINES : isProlo ? PROLO_CARE_GUIDELINES : CARE_GUIDELINES;
+  const refs = isHa ? HA_CLINICAL_REFERENCES : isProlo ? PROLO_CLINICAL_REFERENCES : CLINICAL_REFERENCES;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -37,9 +39,13 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
       >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <ShieldCheck size={17} style={{ color: isHa ? 'var(--violet)' : 'var(--gold)' }} />
+            <ShieldCheck size={17} style={{ color: isHa ? 'var(--violet)' : isProlo ? '#2dd4bf' : 'var(--gold)' }} />
             <strong style={{ fontSize: 14.5 }}>
-              {isHa ? '玻璃酸钠 · 治疗须知与依据' : 'PRP · 治疗须知与临床依据'}
+              {isHa
+                ? '玻璃酸钠 · 治疗须知与依据'
+                : isProlo
+                ? '高渗葡萄糖 · 治疗须知与依据'
+                : 'PRP · 治疗须知与临床依据'}
             </strong>
           </div>
           <button type="button" className="inspect-close" onClick={onClose} aria-label="关闭弹窗">
@@ -62,7 +68,7 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
             onClick={() => setTab('care')}
           >
             <AlertTriangle size={13} />
-            {isHa ? '术后铺展护理' : '围注射期注意（禁 NSAIDs）'}
+            {isHa ? '术后铺展护理' : isProlo ? '高渗与 5% 注意事项' : '围注射期注意（禁 NSAIDs）'}
           </button>
           <button
             type="button"
@@ -93,17 +99,37 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
               <div
                 style={{
                   borderRadius: 8,
-                  border: isHa ? '1px solid rgba(167, 139, 250, 0.45)' : '1px solid rgba(239, 68, 68, 0.45)',
-                  background: isHa ? 'var(--violet-soft)' : 'var(--red-soft)',
+                  border: isHa
+                    ? '1px solid rgba(167, 139, 250, 0.45)'
+                    : isProlo
+                    ? '1px solid rgba(45, 212, 191, 0.45)'
+                    : '1px solid rgba(239, 68, 68, 0.45)',
+                  background: isHa
+                    ? 'var(--violet-soft)'
+                    : isProlo
+                    ? 'rgba(45, 212, 191, 0.12)'
+                    : 'var(--red-soft)',
                   padding: '9px 12px',
                   fontSize: 12.3,
                 }}
               >
-                <strong style={{ color: isHa ? 'var(--violet)' : 'var(--red)', display: 'block', marginBottom: 2 }}>
-                  {isHa ? '术后 48 小时温和活动铺展提示' : '用药提示：围注射期避开 NSAIDs 类药物'}
+                <strong
+                  style={{
+                    color: isHa ? 'var(--violet)' : isProlo ? '#2dd4bf' : 'var(--red)',
+                    display: 'block',
+                    marginBottom: 2,
+                  }}
+                >
+                  {isHa
+                    ? '术后 48 小时温和活动铺展提示'
+                    : isProlo
+                    ? '区分浓度：高渗加固停 NSAIDs，5% 水分离无需停药'
+                    : '用药提示：围注射期避开 NSAIDs 类药物'}
                 </strong>
                 {isHa
                   ? '注射玻璃酸钠无需抽血，也不限制正常抗炎镇痛药；但注射后 48 小时内请避免深蹲、跑跳及过头大重量发力，让凝胶平稳铺展并停留在靶区腔隙。'
+                  : isProlo
+                  ? '12.5%–25% 高渗加固依靠轻微渗透刺激唤醒成纤维细胞，术后 1–2 周建议停用布洛芬/塞来昔布等 NSAIDs 类药；若仅做 5% 神经水分离，则无此停药限制，且局部微量注射对全身血糖影响极微。'
                   : '布洛芬、双氯芬酸、扶他林、塞来昔布等非甾体抗炎药会抑制血小板聚集与脱颗粒，影响修复信号启动，建议注射前 5–7 天及注射后 1–2 周内暂停使用。'}
               </div>
               {guidelines.map((g) => (
