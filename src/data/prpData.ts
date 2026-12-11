@@ -1,4 +1,4 @@
-export type ChapterId = 'preparation' | 'mechanism' | 'indications' | 'timeline';
+export type ChapterId = 'preparation' | 'mechanism' | 'indications';
 
 export type PrpFormulation = 'lp' | 'lr';
 
@@ -100,9 +100,8 @@ export const CHAPTER_META: {
   shortTitle: string;
 }[] = [
   { id: 'preparation', step: 1, title: '制备与超声引导', shortTitle: '1. 制备与注射' },
-  { id: 'mechanism', step: 2, title: '部分损伤修复机制', shortTitle: '2. 修复机制' },
+  { id: 'mechanism', step: 2, title: '修复机制与疗效曲线', shortTitle: '2. 修复机制与疗效' },
   { id: 'indications', step: 3, title: '临床适用部位', shortTitle: '3. 适用部位' },
-  { id: 'timeline', step: 4, title: '起效与疗效曲线', shortTitle: '4. 疗效曲线' },
 ];
 
 export const PREP_STAGES: PrepStageInfo[] = [
@@ -489,6 +488,18 @@ export const INSPECT_LIBRARY: Record<string, InspectContent> = {
     title: '脊神经后内侧支',
     category: '疼痛传导',
     summary: '紧邻小关节囊；关节内炎症缓解与囊壁稳定后，神经末梢刺激随之降低。',
+  },
+  tenocyte: {
+    id: 'tenocyte',
+    title: '肌腱细胞（成纤维迁移）',
+    category: '细胞修复',
+    summary: '沿纤维蛋白支架向微裂隙迁移，持续合成新生胶原纤维。',
+  },
+  collagen_microfibril: {
+    id: 'collagen_microfibril',
+    title: '新生 I 型胶原纤维束',
+    category: '结构重塑',
+    summary: '随时间与力学负荷沿受力轴线致密重排，恢复肌腱原有波浪状弹性与抗拉强度。',
   },
 };
 

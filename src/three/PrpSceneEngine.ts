@@ -6,7 +6,6 @@ import type { HealingPhaseId } from '../model/efficacyModel';
 import { PreparationScene } from './scenes/PreparationScene';
 import { MechanismScene } from './scenes/MechanismScene';
 import { IndicationsScene } from './scenes/IndicationsScene';
-import { TimelineScene } from './scenes/TimelineScene';
 
 export interface CameraPreset {
   id: string;
@@ -16,12 +15,13 @@ export interface CameraPreset {
 }
 
 export type IndicationViewMode = 'split' | 'treated' | 'untreated';
+export type MechViewMode = 'macro' | 'micro';
 
 export interface EngineSceneParams {
   chapter: ChapterId;
   prepProgress: number;
   formulation: PrpFormulation;
-  mechProgress: number;
+  mechViewMode: MechViewMode;
   mechLayers: Record<MechanismLayerId, boolean>;
   mechCompareMode: 'prp' | 'steroid';
   indicationId: IndicationId;
@@ -46,13 +46,13 @@ export class PrpSceneEngine {
   private prepScene: PreparationScene;
   private mechScene: MechanismScene;
   private indicationsScene: IndicationsScene;
-  private timelineScene: TimelineScene;
 
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerDownPos = { x: 0, y: 0 };
   private onInspectCallback?: (inspectId: string | null) => void;
   private onDoubleClickPaneCallback?: (side: 'left' | 'right') => void;
+  private onToggleMechViewModeCallback?: (nextMode: MechViewMode) => void;
 
   private rafId: number | null = null;
   private clock = new THREE.Clock();
@@ -67,12 +67,14 @@ export class PrpSceneEngine {
     container: HTMLElement,
     initialParams: EngineSceneParams,
     onInspect?: (inspectId: string | null) => void,
-    onDoubleClickPane?: (side: 'left' | 'right') => void
+    onDoubleClickPane?: (side: 'left' | 'right') => void,
+    onToggleMechViewMode?: (nextMode: MechViewMode) => void
   ) {
     this.container = container;
     this.params = { ...initialParams };
     this.onInspectCallback = onInspect;
     this.onDoubleClickPaneCallback = onDoubleClickPane;
+    this.onToggleMechViewModeCallback = onToggleMechViewMode;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -110,15 +112,13 @@ export class PrpSceneEngine {
     this.prepScene = new PreparationScene();
     this.mechScene = new MechanismScene();
     this.indicationsScene = new IndicationsScene();
-    this.timelineScene = new TimelineScene();
 
     this.rootGroup.add(this.prepScene.group);
     this.rootGroup.add(this.mechScene.group);
     this.rootGroup.add(this.indicationsScene.group);
-    this.rootGroup.add(this.timelineScene.group);
 
     this.syncVisibility();
-    this.applyDefaultCamera(initialParams.chapter, initialParams.indicationId);
+    this.applyDefaultCamera(initialParams.chapter, initialParams.indicationId, initialParams.mechViewMode);
 
     this.bindEvents();
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -158,11 +158,46 @@ export class PrpSceneEngine {
   }
 
   private handleDoubleClick = (e: MouseEvent): void => {
-    if (this.currentChapter !== 'indications' || !this.onDoubleClickPaneCallback) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const side = e.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
-    this.onDoubleClickPaneCallback(side);
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    if (this.currentChapter === 'indications' && this.onDoubleClickPaneCallback) {
+      const side = e.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+      this.onDoubleClickPaneCallback(side);
+      return;
+    }
+
+    if (this.currentChapter === 'mechanism' && this.onToggleMechViewModeCallback) {
+      if (this.params.mechViewMode === 'micro') {
+        this.onToggleMechViewModeCallback('macro');
+        return;
+      }
+      this.updatePointerNdc(e.clientX, e.clientY, rect);
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      const hits = this.raycaster.intersectObjects(this.mechScene.group.children, true);
+      const cuffIds = new Set([
+        'target_lesion',
+        'activated_platelet',
+        'growth_factors_cluster',
+        'anti_inflammatory_shield',
+        'fibrin_scaffold',
+      ]);
+      for (const h of hits) {
+        if (!h.object.visible) continue;
+        let curr: THREE.Object3D | null = h.object;
+        while (curr && curr !== this.mechScene.group) {
+          if (!curr.visible) break;
+          if (
+            curr.userData?.cuffDoubleClickTarget === true ||
+            (typeof curr.userData?.inspectId === 'string' && cuffIds.has(curr.userData.inspectId))
+          ) {
+            this.onToggleMechViewModeCallback('micro');
+            return;
+          }
+          curr = curr.parent;
+        }
+      }
+    }
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
@@ -235,8 +270,6 @@ export class PrpSceneEngine {
         return this.mechScene.group;
       case 'indications':
         return this.indicationsScene.group;
-      case 'timeline':
-        return this.timelineScene.group;
     }
   }
 
@@ -244,25 +277,41 @@ export class PrpSceneEngine {
     this.prepScene.group.visible = this.currentChapter === 'preparation';
     this.mechScene.group.visible = this.currentChapter === 'mechanism';
     this.indicationsScene.group.visible = this.currentChapter === 'indications';
-    this.timelineScene.group.visible = this.currentChapter === 'timeline';
   }
 
   public updateParams(next: EngineSceneParams): void {
     const chapterChanged = next.chapter !== this.currentChapter;
     const indicationChanged = next.indicationId !== this.params.indicationId;
+    const mechViewChanged = next.mechViewMode !== this.params.mechViewMode;
     this.params = { ...next };
     this.currentChapter = next.chapter;
     this.syncVisibility();
+    this.mechScene.setViewMode(next.mechViewMode);
+    this.controls.minDistance = next.chapter === 'mechanism' && next.mechViewMode === 'micro' ? 1.8 : 2.4;
 
     if (chapterChanged) {
-      this.applyDefaultCamera(next.chapter, next.indicationId);
+      this.applyDefaultCamera(next.chapter, next.indicationId, next.mechViewMode);
     } else if (next.chapter === 'indications' && indicationChanged) {
-      this.applyDefaultCamera('indications', next.indicationId);
+      this.applyDefaultCamera('indications', next.indicationId, next.mechViewMode);
+    } else if (next.chapter === 'mechanism' && mechViewChanged) {
+      if (next.mechViewMode === 'micro') {
+        this.camera.position.set(0.35, 1.75, 6.2);
+        this.controls.target.set(0, 0, 0);
+        this.applyDefaultCamera('mechanism', next.indicationId, 'micro');
+      } else {
+        this.camera.position.set(-1.05, 0.95, 0.92);
+        this.controls.target.set(-0.32, 0.18, -0.05);
+        this.applyDefaultCamera('mechanism', next.indicationId, 'macro');
+      }
     }
   }
 
-  public applyDefaultCamera(chapter: ChapterId, indicationId: IndicationId): void {
-    const presets = this.getCameraPresets(chapter, indicationId);
+  public applyDefaultCamera(
+    chapter: ChapterId,
+    indicationId: IndicationId,
+    mechViewMode: MechViewMode = this.params.mechViewMode
+  ): void {
+    const presets = this.getCameraPresets(chapter, indicationId, mechViewMode);
     if (presets.length > 0) {
       this.setCameraPreset(presets[0]);
     }
@@ -273,7 +322,11 @@ export class PrpSceneEngine {
     this.camGoalTarget = new THREE.Vector3(...preset.target);
   }
 
-  public getCameraPresets(chapter: ChapterId, indicationId: IndicationId): CameraPreset[] {
+  public getCameraPresets(
+    chapter: ChapterId,
+    indicationId: IndicationId,
+    mechViewMode: MechViewMode = 'macro'
+  ): CameraPreset[] {
     if (chapter === 'preparation') {
       return [
         { id: 'overview', label: '全景视角', position: [0.3, 1.4, 7.2], target: [0, 0.2, 0] },
@@ -282,9 +335,16 @@ export class PrpSceneEngine {
       ];
     }
     if (chapter === 'mechanism') {
+      if (mechViewMode === 'micro') {
+        return [
+          { id: 'micro_overview', label: '纤维纵览', position: [0.05, 1.35, 5.25], target: [0, 0.02, 0] },
+          { id: 'micro_cleft', label: '微裂隙核心', position: [0.18, 0.72, 3.05], target: [0, 0.04, 0.08] },
+          { id: 'micro_section', label: '俯斜剖面', position: [2.75, 1.85, 2.95], target: [0, 0.02, 0] },
+        ];
+      }
       return [
         { id: 'cuff_oblique', label: '肩袖全景', position: [-1.75, 1.85, 1.95], target: [0.02, 0.05, 0] },
-        { id: 'cuff_closeup', label: '肌腱撕裂特写', position: [-1.2, 1.05, 1.05], target: [-0.32, 0.18, -0.05] },
+        { id: 'cuff_closeup', label: '撕裂靶区', position: [-1.15, 1.0, 1.0], target: [-0.32, 0.18, -0.05] },
         { id: 'cuff_post_sup', label: '后上方视角', position: [-1.75, 1.85, -2.15], target: [0.12, 0.05, 0] },
       ];
     }
@@ -352,12 +412,7 @@ export class PrpSceneEngine {
         { id: 'medial', label: '内髁特写', position: [3.4, 0.35, 2.0], target: [0, 0.05, 0] },
       ];
     }
-    // timeline
-    return [
-      { id: 'overview', label: '韧带纵览', position: [0.4, 0.2, 5.4], target: [0, 0, 0] },
-      { id: 'cleft', label: '裂隙特写', position: [0.85, 0.15, 3.1], target: [0, 0.02, 0.1] },
-      { id: 'sagittal', label: '侧面纵剖', position: [4.5, 0.25, 1.5], target: [0, 0, 0] },
-    ];
+    return [{ id: 'overview', label: '全景视角', position: [0.3, 1.4, 7.2], target: [0, 0.2, 0] }];
   }
 
   public setTheme(theme: 'dark' | 'light'): void {
@@ -409,9 +464,11 @@ export class PrpSceneEngine {
           this.camera.updateProjectionMatrix();
         }
         this.mechScene.update(
-          this.params.mechProgress,
+          this.params.timelineDay,
+          this.params.timelinePhase,
           this.params.mechLayers,
           this.params.mechCompareMode,
+          this.params.mechViewMode,
           elapsed
         );
         this.renderer.render(this.scene, this.camera);
@@ -464,15 +521,6 @@ export class PrpSceneEngine {
           );
           this.renderer.render(this.scene, this.camera);
         }
-      } else if (this.currentChapter === 'timeline') {
-        this.renderer.setScissorTest(false);
-        this.renderer.setViewport(0, 0, w, h);
-        if (Math.abs(this.camera.aspect - w / h) > 0.001) {
-          this.camera.aspect = w / h;
-          this.camera.updateProjectionMatrix();
-        }
-        this.timelineScene.update(this.params.timelineDay, this.params.timelinePhase, elapsed);
-        this.renderer.render(this.scene, this.camera);
       }
     };
     tick();

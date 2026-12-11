@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TREATMENT_MODALITIES } from '../data/modalities';
 import {
   CENTRIFUGAL_LAYERS,
+  CHAPTER_META,
   INDICATIONS,
   MECHANISM_PILLARS,
   PATIENT_FAQS,
@@ -38,7 +39,8 @@ describe('PRP Efficacy Model, Modalities & Clinical Data', () => {
     }
   });
 
-  it('includes 4 preparation stages, 3 centrifugal layers, 4 mechanism pillars, and patient FAQs', () => {
+  it('uses unified 3-chapter navigation and includes prep stages, centrifugal layers, mechanism pillars, and FAQs', () => {
+    expect(CHAPTER_META.map((c) => c.id)).toEqual(['preparation', 'mechanism', 'indications']);
     expect(PREP_STAGES).toHaveLength(4);
     expect(CENTRIFUGAL_LAYERS).toHaveLength(3);
     expect(MECHANISM_PILLARS).toHaveLength(4);

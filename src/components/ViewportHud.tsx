@@ -10,6 +10,8 @@ interface ViewportHudProps {
   playing: boolean;
   onTogglePlay: () => void;
   captionTitle: string;
+  hintText?: string;
+  extraRightAction?: React.ReactNode;
 }
 
 export const ViewportHud: React.FC<ViewportHudProps> = ({
@@ -20,6 +22,8 @@ export const ViewportHud: React.FC<ViewportHudProps> = ({
   playing,
   onTogglePlay,
   captionTitle,
+  hintText = '左键旋转 · 滚轮缩放 · 点击结构查看标注',
+  extraRightAction,
 }) => {
   return (
     <>
@@ -44,11 +48,12 @@ export const ViewportHud: React.FC<ViewportHudProps> = ({
 
         <div className="hud-bar" style={{ fontSize: 11.2, color: 'var(--text-muted)' }}>
           <MousePointerClick size={13} style={{ color: 'var(--accent)' }} />
-          <span>左键旋转 · 滚轮缩放 · 点击结构查看标注</span>
+          <span>{hintText}</span>
         </div>
       </div>
 
       <div className="hud-top-right">
+        {extraRightAction}
         <button
           type="button"
           className="btn-pill"

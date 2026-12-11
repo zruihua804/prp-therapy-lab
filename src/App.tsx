@@ -5,6 +5,7 @@ import {
   Droplets,
   HelpCircle,
   Layers,
+  Microscope,
   Moon,
   Sun,
 } from 'lucide-react';
@@ -19,14 +20,18 @@ import {
   type PrpFormulation,
 } from './data/prpData';
 import { dayToProgress, evaluateEfficacyAtDay, formatDayLabel, progressToDay } from './model/efficacyModel';
-import { PrpSceneEngine, type CameraPreset, type IndicationViewMode } from './three/PrpSceneEngine';
+import {
+  PrpSceneEngine,
+  type CameraPreset,
+  type IndicationViewMode,
+  type MechViewMode,
+} from './three/PrpSceneEngine';
 import { ViewportHud } from './components/ViewportHud';
 import { InspectCard } from './components/InspectCard';
 import { UltrasoundMonitor } from './components/UltrasoundMonitor';
 import { PreparationPanel } from './components/panels/PreparationPanel';
 import { MechanismPanel } from './components/panels/MechanismPanel';
 import { IndicationsPanel } from './components/panels/IndicationsPanel';
-import { TimelinePanel } from './components/panels/TimelinePanel';
 import { FaqEvidenceModal } from './components/FaqEvidenceModal';
 
 export const App: React.FC = () => {
@@ -44,8 +49,8 @@ export const App: React.FC = () => {
   const [prepProgress, setPrepProgress] = useState(0.36);
   const [formulation, setFormulation] = useState<PrpFormulation>('lp');
 
-  // Chapter 2: Mechanism
-  const [mechProgress, setMechProgress] = useState(0.65);
+  // Chapter 2: Unified Mechanism + Efficacy Curve
+  const [mechViewMode, setMechViewMode] = useState<MechViewMode>('macro');
   const [mechLayers, setMechLayers] = useState<Record<MechanismLayerId, boolean>>({
     platelets: true,
     growthFactors: true,
@@ -53,6 +58,8 @@ export const App: React.FC = () => {
     scaffold: true,
   });
   const [mechCompareMode, setMechCompareMode] = useState<'prp' | 'steroid'>('prp');
+  const [timelineDay, setTimelineDay] = useState(28);
+  const [curveIndicationId, setCurveIndicationId] = useState<IndicationId>('tendon');
 
   // Chapter 3: Indications
   const [indicationId, setIndicationId] = useState<IndicationId>('ligament');
@@ -60,15 +67,21 @@ export const App: React.FC = () => {
   const [showNeedleGuide, setShowNeedleGuide] = useState(true);
   const [indicationViewMode, setIndicationViewMode] = useState<IndicationViewMode>('split');
 
-  // Chapter 4: Timeline & Efficacy
-  const [timelineDay, setTimelineDay] = useState(45);
-
   const [activePresetId, setActivePresetId] = useState('overview');
 
   const timelineSnap = useMemo(
-    () => evaluateEfficacyAtDay(timelineDay, indicationId),
-    [timelineDay, indicationId]
+    () => evaluateEfficacyAtDay(timelineDay, curveIndicationId),
+    [timelineDay, curveIndicationId]
   );
+
+  const handleChangeMechViewMode = (nextMode: MechViewMode) => {
+    setMechViewMode(nextMode);
+    setInspectId(null);
+    const presets = engineRef.current?.getCameraPresets('mechanism', indicationId, nextMode);
+    if (presets && presets[0]) {
+      setActivePresetId(presets[0].id);
+    }
+  };
 
   useEffect(() => {
     document.body.classList.toggle('theme-light', theme === 'light');
@@ -85,7 +98,7 @@ export const App: React.FC = () => {
         chapter,
         prepProgress,
         formulation,
-        mechProgress,
+        mechViewMode,
         mechLayers,
         mechCompareMode,
         indicationId,
@@ -101,6 +114,14 @@ export const App: React.FC = () => {
         setIndicationViewMode((prev) =>
           prev === 'split' ? (side === 'left' ? 'treated' : 'untreated') : 'split'
         );
+      },
+      (nextMode) => {
+        setMechViewMode(nextMode);
+        setInspectId(null);
+        const presets = engineRef.current?.getCameraPresets('mechanism', indicationId, nextMode);
+        if (presets && presets[0]) {
+          setActivePresetId(presets[0].id);
+        }
       }
     );
     engineRef.current = engine;
@@ -116,7 +137,7 @@ export const App: React.FC = () => {
       chapter,
       prepProgress,
       formulation,
-      mechProgress,
+      mechViewMode,
       mechLayers,
       mechCompareMode,
       indicationId,
@@ -131,7 +152,7 @@ export const App: React.FC = () => {
     chapter,
     prepProgress,
     formulation,
-    mechProgress,
+    mechViewMode,
     mechLayers,
     mechCompareMode,
     indicationId,
@@ -144,20 +165,29 @@ export const App: React.FC = () => {
   ]);
 
   useEffect(() => {
+    if (chapter !== 'mechanism' || mechViewMode !== 'micro') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleChangeMechViewMode('macro');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [chapter, mechViewMode]);
+
+  useEffect(() => {
     if (!playing || modality !== 'prp') return;
     const timer = window.setInterval(() => {
       if (chapter === 'preparation') {
         setPrepProgress((prev) => (prev >= 0.995 ? 0.02 : prev + 0.0045));
       } else if (chapter === 'mechanism') {
-        setMechProgress((prev) => (prev >= 0.995 ? 0.06 : prev + 0.004));
-      } else if (chapter === 'indications') {
-        setIndicationRepair((prev) => (prev >= 0.995 ? 0.05 : prev + 0.0045));
-      } else if (chapter === 'timeline') {
         setTimelineDay((prev) => {
           const p = dayToProgress(prev);
-          const nextP = p >= 0.995 ? 0.0 : p + 0.0038;
+          const nextP = p >= 0.995 ? 0.0 : p + 0.0035;
           return progressToDay(nextP);
         });
+      } else if (chapter === 'indications') {
+        setIndicationRepair((prev) => (prev >= 0.995 ? 0.05 : prev + 0.0045));
       }
     }, 50);
     return () => window.clearInterval(timer);
@@ -167,13 +197,17 @@ export const App: React.FC = () => {
     if (!engineRef.current) {
       return [{ id: 'overview', label: '全景视角', position: [0.3, 1.4, 7.2], target: [0, 0.2, 0] }];
     }
-    return engineRef.current.getCameraPresets(chapter, indicationId);
-  }, [chapter, indicationId]);
+    return engineRef.current.getCameraPresets(chapter, indicationId, mechViewMode);
+  }, [chapter, indicationId, mechViewMode]);
 
   const handleSelectChapter = (nextChapter: ChapterId) => {
     setChapter(nextChapter);
     setInspectId(null);
-    const presets = engineRef.current?.getCameraPresets(nextChapter, indicationId);
+    if (nextChapter !== 'mechanism') {
+      setMechViewMode('macro');
+    }
+    const targetMode = nextChapter === 'mechanism' ? mechViewMode : 'macro';
+    const presets = engineRef.current?.getCameraPresets(nextChapter, indicationId, targetMode);
     if (presets && presets[0]) {
       setActivePresetId(presets[0].id);
     }
@@ -196,14 +230,14 @@ export const App: React.FC = () => {
       return `第 ${stage.stepNumber} 步 · ${stage.title}`;
     }
     if (chapter === 'mechanism') {
-      return mechCompareMode === 'steroid' ? '冈上肌腱部分撕裂 · 糖皮质激素对比' : '肩关节冈上肌腱 · PRP 部分损伤修复机制';
+      if (mechCompareMode === 'steroid') {
+        return `${mechViewMode === 'micro' ? '微观肌腱纤维' : '肩袖冈上肌腱'} · 糖皮质激素对比 · ${formatDayLabel(timelineDay)}`;
+      }
+      return `${mechViewMode === 'micro' ? '冈上肌腱纤维微观修复' : '肩袖冈上肌腱'} · ${formatDayLabel(timelineDay)} · ${timelineSnap.phaseTitle}`;
     }
-    if (chapter === 'indications') {
-      const ind = INDICATIONS.find((i) => i.id === indicationId) || INDICATIONS[0];
-      return ind.name;
-    }
-    return `${formatDayLabel(timelineDay)} · ${timelineSnap.phaseTitle}`;
-  }, [chapter, prepProgress, mechCompareMode, indicationId, timelineDay, timelineSnap]);
+    const ind = INDICATIONS.find((i) => i.id === indicationId) || INDICATIONS[0];
+    return ind.name;
+  }, [chapter, prepProgress, mechCompareMode, mechViewMode, indicationId, timelineDay, timelineSnap]);
 
   const chapterIdx = CHAPTER_META.findIndex((c) => c.id === chapter);
   const prevChapter = chapterIdx > 0 ? CHAPTER_META[chapterIdx - 1] : null;
@@ -211,6 +245,7 @@ export const App: React.FC = () => {
 
   const activeModalityMeta = TREATMENT_MODALITIES.find((m) => m.id === modality) || TREATMENT_MODALITIES[0];
   const showUsMonitor = modality === 'prp' && chapter === 'preparation' && prepProgress >= 0.74;
+  const showMechModeOverlay = modality === 'prp' && chapter === 'mechanism';
   const showSplitOverlay = modality === 'prp' && chapter === 'indications' && indicationViewMode === 'split';
   const showSoloOverlay = modality === 'prp' && chapter === 'indications' && indicationViewMode !== 'split';
 
@@ -292,16 +327,47 @@ export const App: React.FC = () => {
               engineRef.current?.setCameraPreset(preset);
             }}
             onResetView={() => {
-              engineRef.current?.applyDefaultCamera(chapter, indicationId);
+              engineRef.current?.applyDefaultCamera(chapter, indicationId, mechViewMode);
               if (cameraPresets[0]) setActivePresetId(cameraPresets[0].id);
             }}
             playing={playing}
             onTogglePlay={() => setPlaying((p) => !p)}
             captionTitle={captionTitle}
+            hintText={
+              chapter === 'mechanism'
+                ? mechViewMode === 'micro'
+                  ? '左键旋转 · 双击返回肩袖 · 点击细胞或纤维查看标注'
+                  : '左键旋转 · 双击肩袖放大微观修复 · 点击查看标注'
+                : undefined
+            }
+            extraRightAction={
+              showMechModeOverlay ? (
+                <button
+                  type="button"
+                  className={`btn-pill ${mechViewMode === 'micro' ? 'active' : ''}`}
+                  onClick={() => handleChangeMechViewMode(mechViewMode === 'micro' ? 'macro' : 'micro')}
+                >
+                  <Microscope size={14} />
+                  {mechViewMode === 'micro' ? '返回肩袖全景' : '微观纤维放大'}
+                </button>
+              ) : undefined
+            }
           />
 
           <UltrasoundMonitor prepProgress={prepProgress} visible={showUsMonitor} />
           <InspectCard inspectId={inspectId} onClose={() => setInspectId(null)} />
+
+          {showMechModeOverlay && (
+            <button
+              type="button"
+              className={`mech-mode-badge ${mechViewMode === 'micro' ? 'micro' : ''}`}
+              onClick={() => handleChangeMechViewMode(mechViewMode === 'micro' ? 'macro' : 'micro')}
+            >
+              {mechViewMode === 'micro'
+                ? '微观放大 · 双击或点此返回肩袖'
+                : '双击冈上肌腱 · 放大微观修复'}
+            </button>
+          )}
 
           {showSplitOverlay && (
             <>
@@ -367,11 +433,15 @@ export const App: React.FC = () => {
 
                 {chapter === 'mechanism' && (
                   <MechanismPanel
-                    mechProgress={mechProgress}
-                    onChangeProgress={(p) => {
+                    selectedDay={timelineDay}
+                    onSelectDay={(d) => {
                       setPlaying(false);
-                      setMechProgress(p);
+                      setTimelineDay(d);
                     }}
+                    curveIndicationId={curveIndicationId}
+                    onSelectCurveIndication={setCurveIndicationId}
+                    viewMode={mechViewMode}
+                    onChangeViewMode={handleChangeMechViewMode}
                     layers={mechLayers}
                     onToggleLayer={(id) => setMechLayers((prev) => ({ ...prev, [id]: !prev[id] }))}
                     compareMode={mechCompareMode}
@@ -392,18 +462,6 @@ export const App: React.FC = () => {
                     onToggleNeedleGuide={() => setShowNeedleGuide((v) => !v)}
                     viewMode={indicationViewMode}
                     onChangeViewMode={setIndicationViewMode}
-                  />
-                )}
-
-                {chapter === 'timeline' && (
-                  <TimelinePanel
-                    indicationId={indicationId}
-                    onSelectIndication={handleSelectIndication}
-                    selectedDay={timelineDay}
-                    onSelectDay={(d) => {
-                      setPlaying(false);
-                      setTimelineDay(d);
-                    }}
                   />
                 )}
               </>

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PRP_ANATOMY_LANDMARKS } from '../../anatomy/prpLandmarks';
 import type { MechanismLayerId } from '../../data/prpData';
+import { dayToProgress, type HealingPhaseId } from '../../model/efficacyModel';
 import { buildCenteredTube } from '../anatomyGeometry';
 import {
   createBoneTexture,
@@ -9,6 +10,7 @@ import {
   createSupraspinatusTexture,
   createTornBedTexture,
 } from '../proceduralTextures';
+import { MicroTendonRepairScene } from './MicroTendonRepairScene';
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -42,6 +44,8 @@ interface FloatingParticle {
 export class MechanismScene {
   public readonly group = new THREE.Group();
 
+  private macroGroup = new THREE.Group();
+  private microScene = new MicroTendonRepairScene();
   private shoulderRoot = new THREE.Group();
   private anatomyGroup = new THREE.Group();
 
@@ -105,6 +109,8 @@ export class MechanismScene {
 
     this.setupShoulderAndBioRoot();
     this.loadRealCtShoulderAndCuff();
+    this.microScene.group.visible = false;
+    this.group.add(this.microScene.group);
   }
 
   private loadRealCtShoulderAndCuff(): void {
@@ -151,17 +157,20 @@ export class MechanismScene {
             clone.castShadow = true;
             clone.receiveShadow = true;
             clone.userData.inspectId = 'target_lesion';
+            clone.userData.cuffDoubleClickTarget = true;
             this.anatomyGroup.add(clone);
           } else if (m.name === 'supraspinatus_r_tear_bed') {
             const clone = m.clone();
             clone.material = this.tearBedMat;
             clone.userData.inspectId = 'target_lesion';
+            clone.userData.cuffDoubleClickTarget = true;
             this.tearBedMesh = clone;
             this.anatomyGroup.add(clone);
           } else if (m.name === 'supraspinatus_r_heal_patch') {
             const clone = m.clone();
             clone.material = this.healPatchMat;
             clone.userData.inspectId = 'target_lesion';
+            clone.userData.cuffDoubleClickTarget = true;
             this.healPatchMesh = clone;
             this.anatomyGroup.add(clone);
           }
@@ -180,14 +189,29 @@ export class MechanismScene {
     this.shoulderRoot.scale.setScalar(scale);
     this.anatomyGroup.position.set(-lm.center[0], -lm.center[1], -lm.center[2]);
     this.shoulderRoot.add(this.anatomyGroup);
-    this.group.add(this.shoulderRoot);
+    this.macroGroup.add(this.shoulderRoot);
+    this.group.add(this.macroGroup);
 
     const tearPos = vec(lm.tearCenter);
     const tearNorm = vec(lm.tearNormal).normalize();
 
+    // Generous invisible double-click hit proxy over the bursal supraspinatus footprint
+    const hitProxy = new THREE.Mesh(
+      new THREE.SphereGeometry(0.032, 16, 12),
+      new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      })
+    );
+    hitProxy.position.copy(tearPos);
+    hitProxy.userData.cuffDoubleClickTarget = true;
+    this.anatomyGroup.add(hitProxy);
+
     // Anchor all PRP repair mechanisms right inside the real CT partial-thickness bursal tear crater
     // Local +Y = tearNormal (outward from bursal tendon surface); local +X = along tendon fiber axis
     const bioRoot = new THREE.Group();
+    bioRoot.userData.cuffDoubleClickTarget = true;
     bioRoot.position.copy(tearPos);
     const bioScale = 0.0115; // maps local ~0.75 radius -> ~8.6 mm crater radius
     bioRoot.scale.setScalar(bioScale);
@@ -473,13 +497,26 @@ export class MechanismScene {
     parent.add(this.steroidGroup);
   }
 
+  public setViewMode(mode: 'macro' | 'micro'): void {
+    this.macroGroup.visible = mode === 'macro';
+    this.microScene.group.visible = mode === 'micro';
+  }
+
   public update(
-    progress: number,
+    day: number,
+    phase: HealingPhaseId,
     layers: Record<MechanismLayerId, boolean>,
     compareMode: 'prp' | 'steroid',
+    viewMode: 'macro' | 'micro',
     elapsed: number
   ): void {
-    const p = clamp01(progress);
+    this.setViewMode(viewMode);
+    if (viewMode === 'micro') {
+      this.microScene.update(day, phase, layers, compareMode, elapsed);
+      return;
+    }
+
+    const p = clamp01(dayToProgress(day));
     const isPrp = compareMode === 'prp';
 
     this.plateletGroup.visible = isPrp && layers.platelets;

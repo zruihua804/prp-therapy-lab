@@ -13,6 +13,7 @@ interface EfficacyChartProps {
   onSelectDay: (day: number) => void;
   showBioSubcurves: boolean;
   onToggleBioSubcurves: () => void;
+  headerExtra?: React.ReactNode;
 }
 
 type CurveKey = 'prp' | 'steroid' | 'ha' | 'prolotherapy' | 'rest';
@@ -23,6 +24,7 @@ export const EfficacyChart: React.FC<EfficacyChartProps> = ({
   onSelectDay,
   showBioSubcurves,
   onToggleBioSubcurves,
+  headerExtra,
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -35,7 +37,7 @@ export const EfficacyChart: React.FC<EfficacyChartProps> = ({
   });
 
   const W = 340;
-  const H = 188;
+  const H = 170;
   const padL = 28;
   const padR = 12;
   const padT = 16;
@@ -91,7 +93,10 @@ export const EfficacyChart: React.FC<EfficacyChartProps> = ({
   return (
     <div className="chart-wrap">
       <div className="section-header" style={{ marginBottom: 4 }}>
-        <span style={{ fontSize: 11.8, fontWeight: 700 }}>功效对比曲线（0–12个月）</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <span style={{ fontSize: 11.8, fontWeight: 700, whiteSpace: 'nowrap' }}>功效对比曲线</span>
+          {headerExtra}
+        </div>
         <button
           type="button"
           className={`hud-btn ${showBioSubcurves ? 'active' : ''}`}
