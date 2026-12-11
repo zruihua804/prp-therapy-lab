@@ -9,10 +9,11 @@ import {
 } from '../data/haData';
 import {
   PROLO_CHAPTER_META,
-  PROLO_SESSIONS,
+  PROLO_CONCENTRATIONS,
+  PROLO_MECHANISM_PILLARS,
+  PROLO_PREP_STAGES,
   PROLO_SITES,
-  evaluatePitMetrics,
-  evaluateProloMetrics,
+  evaluateProloMetricsAtDay,
 } from '../data/proloData';
 import {
   CENTRIFUGAL_LAYERS,
@@ -34,26 +35,31 @@ describe('PRP Efficacy Model, Modalities & Clinical Data', () => {
     expect(TREATMENT_MODALITIES.filter((m) => m.status === 'planned')).toHaveLength(1);
   });
 
-  it('covers Prolotherapy 2-chapter studio, 5 session milestones, 6 sites, and PIT metrics', () => {
-    expect(PROLO_CHAPTER_META.map((c) => c.id)).toEqual(['prolo_lab', 'prolo_sites']);
-    expect(PROLO_SESSIONS).toHaveLength(5);
+  it('covers pure hypertonic Prolotherapy 3 chapters, concentration specs, 6 ligament/tendon sites, and day metrics', () => {
+    expect(PROLO_CHAPTER_META.map((c) => c.id)).toEqual([
+      'prolo_prep',
+      'prolo_mechanism',
+      'prolo_sites',
+    ]);
+    expect(PROLO_PREP_STAGES).toHaveLength(3);
+    expect(PROLO_MECHANISM_PILLARS).toHaveLength(4);
+    expect(PROLO_CONCENTRATIONS['12.5'].dextrose50Ml + PROLO_CONCENTRATIONS['12.5'].salineLidoMl).toBeCloseTo(10, 5);
+    expect(PROLO_CONCENTRATIONS['15'].dextrose50Ml + PROLO_CONCENTRATIONS['15'].salineLidoMl).toBeCloseTo(10, 5);
+    expect(PROLO_CONCENTRATIONS['25'].dextrose50Ml + PROLO_CONCENTRATIONS['25'].salineLidoMl).toBeCloseTo(10, 5);
     expect(PROLO_SITES.map((s) => s.id)).toEqual([
       'ankle_laxity',
-      'si_ligament',
+      'achilles_tendon',
       'knee_mcl',
+      'si_ligament',
       'lumbar_ligament',
       'plantar_enthesis',
-      'pit_nerve',
     ]);
-    const base = evaluateProloMetrics(0);
-    const done = evaluateProloMetrics(1);
-    expect(done.tightness).toBeGreaterThan(base.tightness + 40);
-    expect(done.laxityWobble).toBeLessThan(base.laxityWobble - 40);
-
-    const pit0 = evaluatePitMetrics(0);
-    const pit1 = evaluatePitMetrics(1);
-    expect(pit1.tunnelSpace).toBeGreaterThan(pit0.tunnelSpace + 40);
-    expect(pit1.nerveFiring).toBeLessThan(pit0.nerveFiring - 40);
+    const early = evaluateProloMetricsAtDay(3);
+    const late = evaluateProloMetricsAtDay(180);
+    expect(early.fibroblastActivity).toBeGreaterThan(20);
+    expect(late.tightness).toBeGreaterThan(early.tightness + 35);
+    expect(late.stability).toBeGreaterThan(early.stability + 35);
+    expect(evaluateProloMetricsAtDay(365).stability).toBeGreaterThanOrEqual(75);
   });
 
   it('covers HA chapters, stages, mechanism pillars, 6 clinic sites, and day metrics', () => {

@@ -25,19 +25,13 @@ export const ProloSitesPanel: React.FC<ProloSitesPanelProps> = ({
   onChangeViewMode,
 }) => {
   const info = PROLO_SITES.find((i) => i.id === siteId) || PROLO_SITES[0];
-  const isPit = info.mode === 'pit5';
 
-  const statusLabel = isPit
-    ? progress < 0.25
-      ? '筋膜卡压激惹'
-      : progress < 0.65
-      ? '5% 液性水分离'
-      : '卡压松解稳态'
-    : progress < 0.22
-    ? '松弛微不稳态'
-    : progress < 0.6
-    ? '止点多点加固中'
-    : '胶原收紧稳态';
+  const statusLabel =
+    progress < 0.22
+      ? '松弛微不稳态'
+      : progress < 0.6
+      ? '止点多点加固中'
+      : '胶原收紧稳态';
 
   return (
     <>
@@ -45,7 +39,7 @@ export const ProloSitesPanel: React.FC<ProloSitesPanelProps> = ({
         <div className="section-header">
           <div className="section-title">
             <Activity size={15} style={{ color: '#2dd4bf' }} />
-            <span>葡萄糖临床适应部位（6类）</span>
+            <span>高渗葡萄糖适用部位（6类）</span>
           </div>
           <span className="badge" style={{ background: 'rgba(45, 212, 191, 0.16)', color: '#2dd4bf' }}>
             {info.categoryTag}
@@ -68,7 +62,7 @@ export const ProloSitesPanel: React.FC<ProloSitesPanelProps> = ({
 
         <div className="slider-row" style={{ marginTop: 4 }}>
           <div className="slider-header">
-            <span>{isPit ? '水分离松解进度' : '多疗程加固进度'}</span>
+            <span>多疗程加固进度</span>
             <span style={{ color: '#2dd4bf' }}>{statusLabel}</span>
           </div>
           <input
@@ -146,9 +140,9 @@ export const ProloSitesPanel: React.FC<ProloSitesPanelProps> = ({
             </div>
           </div>
           <div className="metric-box">
-            <div className="metric-label">浓度方案</div>
+            <div className="metric-label">配比方案</div>
             <div className="metric-val" style={{ fontSize: 11.2, color: 'var(--accent)' }}>
-              {info.mode === 'pit5' ? '5% 等渗' : '高渗增生'}
+              {info.concentrationBadge}
             </div>
           </div>
         </div>

@@ -31,12 +31,13 @@ import {
 } from './data/haData';
 import {
   PROLO_CHAPTER_META,
-  PROLO_MODES,
+  PROLO_CONCENTRATIONS,
+  PROLO_PREP_STAGES,
   PROLO_SITES,
-  evaluatePitMetrics,
-  evaluateProloMetrics,
+  evaluateProloMetricsAtDay,
   type ProloChapterId,
-  type ProloMode,
+  type ProloConcentration,
+  type ProloLayerId,
   type ProloSiteId,
 } from './data/proloData';
 import { dayToProgress, evaluateEfficacyAtDay, formatDayLabel, progressToDay } from './model/efficacyModel';
@@ -55,7 +56,8 @@ import { IndicationsPanel } from './components/panels/IndicationsPanel';
 import { HaProcedurePanel } from './components/panels/HaProcedurePanel';
 import { HaMechanismPanel } from './components/panels/HaMechanismPanel';
 import { HaIndicationsPanel } from './components/panels/HaIndicationsPanel';
-import { ProloLabPanel } from './components/panels/ProloLabPanel';
+import { ProloPrepPanel } from './components/panels/ProloPrepPanel';
+import { ProloMechanismPanel } from './components/panels/ProloMechanismPanel';
 import { ProloSitesPanel } from './components/panels/ProloSitesPanel';
 import { FaqEvidenceModal } from './components/FaqEvidenceModal';
 
@@ -113,11 +115,17 @@ export const App: React.FC = () => {
   const [haIndicationViewMode, setHaIndicationViewMode] = useState<IndicationViewMode>('split');
 
   // Prolotherapy States (高渗葡萄糖)
-  const [proloChapter, setProloChapter] = useState<ProloChapterId>('prolo_lab');
-  const [proloMode, setProloMode] = useState<ProloMode>('hypertonic');
-  const proloModeRef = useRef<ProloMode>('hypertonic');
-  proloModeRef.current = proloMode;
-  const [proloSessionProgress, setProloSessionProgress] = useState(0.75);
+  const [proloChapter, setProloChapter] = useState<ProloChapterId>('prolo_prep');
+  const [proloPrepProgress, setProloPrepProgress] = useState(0.18);
+  const [proloConcentration, setProloConcentration] = useState<ProloConcentration>('15');
+  const [proloTimelineDay, setProloTimelineDay] = useState(28);
+  const [proloLayers, setProloLayers] = useState<Record<ProloLayerId, boolean>>({
+    osmotic: true,
+    mildInflam: true,
+    fibroblasts: true,
+    collagen: true,
+  });
+  const [proloCompareMode, setProloCompareMode] = useState<'prolo' | 'steroid'>('prolo');
   const [proloStressTest, setProloStressTest] = useState(true);
   const [proloViewMode, setProloViewMode] = useState<MechViewMode>('macro');
   const [proloCurveIndicationId, setProloCurveIndicationId] = useState<IndicationId>('ligament');
@@ -135,8 +143,7 @@ export const App: React.FC = () => {
     [timelineDay, curveIndicationId]
   );
   const haMetricsSnap = useMemo(() => evaluateHaMetricsAtDay(haTimelineDay), [haTimelineDay]);
-  const proloMetricsSnap = useMemo(() => evaluateProloMetrics(proloSessionProgress), [proloSessionProgress]);
-  const pitMetricsSnap = useMemo(() => evaluatePitMetrics(proloSessionProgress), [proloSessionProgress]);
+  const proloMetricsSnap = useMemo(() => evaluateProloMetricsAtDay(proloTimelineDay), [proloTimelineDay]);
 
   const handleChangeMechViewMode = (nextMode: MechViewMode) => {
     setMechViewMode(nextMode);
@@ -155,15 +162,7 @@ export const App: React.FC = () => {
   const handleChangeProloViewMode = (nextMode: MechViewMode) => {
     setProloViewMode(nextMode);
     setInspectId(null);
-    const presets = engineRef.current?.getProloCameraPresets('prolo_lab', proloMode, proloSiteId, nextMode);
-    if (presets && presets[0]) setActivePresetId(presets[0].id);
-  };
-
-  const handleChangeProloMode = (nextMode: ProloMode) => {
-    setProloMode(nextMode);
-    setProloViewMode('macro');
-    setInspectId(null);
-    const presets = engineRef.current?.getProloCameraPresets('prolo_lab', nextMode, proloSiteId, 'macro');
+    const presets = engineRef.current?.getProloCameraPresets('prolo_mechanism', proloSiteId, nextMode);
     if (presets && presets[0]) setActivePresetId(presets[0].id);
   };
 
@@ -205,8 +204,11 @@ export const App: React.FC = () => {
         haIndicationViewMode,
         haTimelineDay,
         proloChapter,
-        proloMode,
-        proloSessionProgress,
+        proloPrepProgress,
+        proloConcentration,
+        proloTimelineDay,
+        proloLayers,
+        proloCompareMode,
         proloStressTest,
         proloViewMode,
         proloSiteId,
@@ -246,8 +248,7 @@ export const App: React.FC = () => {
         setProloViewMode(nextMode);
         setInspectId(null);
         const presets = engineRef.current?.getProloCameraPresets(
-          'prolo_lab',
-          proloModeRef.current,
+          'prolo_mechanism',
           proloSiteRef.current,
           nextMode
         );
@@ -290,8 +291,11 @@ export const App: React.FC = () => {
       haIndicationViewMode,
       haTimelineDay,
       proloChapter,
-      proloMode,
-      proloSessionProgress,
+      proloPrepProgress,
+      proloConcentration,
+      proloTimelineDay,
+      proloLayers,
+      proloCompareMode,
       proloStressTest,
       proloViewMode,
       proloSiteId,
@@ -326,8 +330,11 @@ export const App: React.FC = () => {
     haIndicationViewMode,
     haTimelineDay,
     proloChapter,
-    proloMode,
-    proloSessionProgress,
+    proloPrepProgress,
+    proloConcentration,
+    proloTimelineDay,
+    proloLayers,
+    proloCompareMode,
     proloStressTest,
     proloViewMode,
     proloSiteId,
@@ -339,7 +346,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     const inPrpMicro = modality === 'prp' && chapter === 'mechanism' && mechViewMode === 'micro';
     const inHaMicro = modality === 'ha' && haChapter === 'ha_mechanism' && haViewMode === 'micro';
-    const inProloMicro = modality === 'prolotherapy' && proloChapter === 'prolo_lab' && proloViewMode === 'micro';
+    const inProloMicro =
+      modality === 'prolotherapy' && proloChapter === 'prolo_mechanism' && proloViewMode === 'micro';
     if (!inPrpMicro && !inHaMicro && !inProloMicro) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -381,8 +389,14 @@ export const App: React.FC = () => {
           setHaIndicationRepair((prev) => (prev >= 0.995 ? 0.05 : prev + 0.0045));
         }
       } else if (modality === 'prolotherapy') {
-        if (proloChapter === 'prolo_lab') {
-          setProloSessionProgress((prev) => (prev >= 0.995 ? 0.02 : prev + 0.0038));
+        if (proloChapter === 'prolo_prep') {
+          setProloPrepProgress((prev) => (prev >= 0.995 ? 0.02 : prev + 0.0045));
+        } else if (proloChapter === 'prolo_mechanism') {
+          setProloTimelineDay((prev) => {
+            const p = dayToProgress(prev);
+            const nextP = p >= 0.995 ? 0.0 : p + 0.0035;
+            return progressToDay(nextP);
+          });
         } else if (proloChapter === 'prolo_sites') {
           setProloSiteProgress((prev) => (prev >= 0.995 ? 0.05 : prev + 0.0045));
         }
@@ -399,10 +413,10 @@ export const App: React.FC = () => {
       return engineRef.current.getHaCameraPresets(haChapter, haIndicationId, haViewMode);
     }
     if (modality === 'prolotherapy') {
-      return engineRef.current.getProloCameraPresets(proloChapter, proloMode, proloSiteId, proloViewMode);
+      return engineRef.current.getProloCameraPresets(proloChapter, proloSiteId, proloViewMode);
     }
     return engineRef.current.getCameraPresets(chapter, indicationId, mechViewMode);
-  }, [modality, chapter, indicationId, mechViewMode, haChapter, haIndicationId, haViewMode, proloChapter, proloMode, proloSiteId, proloViewMode]);
+  }, [modality, chapter, indicationId, mechViewMode, haChapter, haIndicationId, haViewMode, proloChapter, proloSiteId, proloViewMode]);
 
   const handleSelectModality = (nextMod: TreatmentModalityId) => {
     setModality(nextMod);
@@ -411,7 +425,7 @@ export const App: React.FC = () => {
       const presets = engineRef.current?.getHaCameraPresets(haChapter, haIndicationId, haViewMode);
       if (presets && presets[0]) setActivePresetId(presets[0].id);
     } else if (nextMod === 'prolotherapy') {
-      const presets = engineRef.current?.getProloCameraPresets(proloChapter, proloMode, proloSiteId, proloViewMode);
+      const presets = engineRef.current?.getProloCameraPresets(proloChapter, proloSiteId, proloViewMode);
       if (presets && presets[0]) setActivePresetId(presets[0].id);
     } else if (nextMod === 'prp') {
       const presets = engineRef.current?.getCameraPresets(chapter, indicationId, mechViewMode);
@@ -440,9 +454,9 @@ export const App: React.FC = () => {
   const handleSelectProloChapter = (nextChapter: ProloChapterId) => {
     setProloChapter(nextChapter);
     setInspectId(null);
-    if (nextChapter !== 'prolo_lab') setProloViewMode('macro');
-    const targetMode = nextChapter === 'prolo_lab' ? proloViewMode : 'macro';
-    const presets = engineRef.current?.getProloCameraPresets(nextChapter, proloMode, proloSiteId, targetMode);
+    if (nextChapter !== 'prolo_mechanism') setProloViewMode('macro');
+    const targetMode = nextChapter === 'prolo_mechanism' ? proloViewMode : 'macro';
+    const presets = engineRef.current?.getProloCameraPresets(nextChapter, proloSiteId, targetMode);
     if (presets && presets[0]) setActivePresetId(presets[0].id);
   };
 
@@ -463,17 +477,24 @@ export const App: React.FC = () => {
   const handleSelectProloSite = (nextId: ProloSiteId) => {
     setProloSiteId(nextId);
     setInspectId(null);
-    const presets = engineRef.current?.getProloCameraPresets('prolo_sites', proloMode, nextId);
+    const presets = engineRef.current?.getProloCameraPresets('prolo_sites', nextId);
     if (presets && presets[0]) setActivePresetId(presets[0].id);
   };
 
   const captionTitle = useMemo(() => {
     if (modality === 'prolotherapy') {
-      if (proloChapter === 'prolo_lab') {
-        if (proloMode === 'pit5') {
-          return `${PROLO_MODES.pit5.label} · ${pitMetricsSnap.phaseTitle}`;
+      if (proloChapter === 'prolo_prep') {
+        const st =
+          PROLO_PREP_STAGES.find((s) => proloPrepProgress >= s.tStart && proloPrepProgress <= s.tEnd) ||
+          PROLO_PREP_STAGES[PROLO_PREP_STAGES.length - 1];
+        const conc = PROLO_CONCENTRATIONS[proloConcentration];
+        return `高渗葡萄糖 (${conc.shortLabel}) · 第 ${st.stepNumber} 步 · ${st.title}`;
+      }
+      if (proloChapter === 'prolo_mechanism') {
+        if (proloCompareMode === 'steroid') {
+          return `${proloViewMode === 'micro' ? '微观骨止点纤维' : '外踝 ATFL 韧带'} · 糖皮质激素对比 · ${formatDayLabel(proloTimelineDay)}`;
         }
-        return `${proloViewMode === 'micro' ? '微观渗透压唤醒' : '韧带止点应力台'} · ${proloMetricsSnap.phaseTitle}`;
+        return `${proloViewMode === 'micro' ? '骨止点渗透压与胶原收紧' : '外踝 ATFL 松弛增生加固'} · ${formatDayLabel(proloTimelineDay)} · ${proloMetricsSnap.phaseTitle}`;
       }
       const site = PROLO_SITES.find((s) => s.id === proloSiteId) || PROLO_SITES[0];
       return site.name;
@@ -513,11 +534,13 @@ export const App: React.FC = () => {
   }, [
     modality,
     proloChapter,
-    proloMode,
+    proloPrepProgress,
+    proloConcentration,
+    proloCompareMode,
     proloViewMode,
+    proloTimelineDay,
     proloSiteId,
     proloMetricsSnap,
-    pitMetricsSnap,
     haChapter,
     haPrepProgress,
     haCompareMode,
@@ -551,11 +574,12 @@ export const App: React.FC = () => {
 
   const showPrpUsMonitor = modality === 'prp' && chapter === 'preparation' && prepProgress >= 0.74;
   const showHaUsMonitor = modality === 'ha' && haChapter === 'ha_procedure' && haPrepProgress >= 0.36;
+  const showProloUsMonitor =
+    modality === 'prolotherapy' && proloChapter === 'prolo_prep' && proloPrepProgress >= 0.34;
 
   const showPrpMechOverlay = modality === 'prp' && chapter === 'mechanism';
   const showHaMechOverlay = modality === 'ha' && haChapter === 'ha_mechanism';
-  const showProloMechOverlay =
-    modality === 'prolotherapy' && proloChapter === 'prolo_lab' && proloMode === 'hypertonic';
+  const showProloMechOverlay = modality === 'prolotherapy' && proloChapter === 'prolo_mechanism';
 
   const showSplitOverlay =
     (modality === 'prp' && chapter === 'indications' && indicationViewMode === 'split') ||
@@ -686,7 +710,7 @@ export const App: React.FC = () => {
               if (modality === 'ha') {
                 engineRef.current?.applyDefaultHaCamera(haChapter, haIndicationId, haViewMode);
               } else if (modality === 'prolotherapy') {
-                engineRef.current?.applyDefaultProloCamera(proloChapter, proloMode, proloSiteId, proloViewMode);
+                engineRef.current?.applyDefaultProloCamera(proloChapter, proloSiteId, proloViewMode);
               } else {
                 engineRef.current?.applyDefaultCamera(chapter, indicationId, mechViewMode);
               }
@@ -706,8 +730,8 @@ export const App: React.FC = () => {
                   : '左键旋转 · 双击关节间隙放大分子滑动 · 点击查看标注'
                 : showProloMechOverlay
                 ? proloViewMode === 'micro'
-                  ? '左键旋转 · 双击返回应力台 · 点击查看渗透压细胞信号'
-                  : '左键旋转 · 双击止点放大微观渗透信号 · 点击查看标注'
+                  ? '左键旋转 · 双击返回外踝关节 · 点击细胞或纤维查看标注'
+                  : '左键旋转 · 双击外踝韧带放大微观止点 · 点击查看标注'
                 : undefined
             }
             extraRightAction={
@@ -736,16 +760,22 @@ export const App: React.FC = () => {
                   onClick={() => handleChangeProloViewMode(proloViewMode === 'micro' ? 'macro' : 'micro')}
                 >
                   <Microscope size={14} />
-                  {proloViewMode === 'micro' ? '返回应力台' : '微观渗透信号'}
+                  {proloViewMode === 'micro' ? '返回外踝全景' : '微观止点放大'}
                 </button>
               ) : undefined
             }
           />
 
           <UltrasoundMonitor
-            prepProgress={modality === 'ha' ? haPrepProgress : prepProgress}
-            visible={showPrpUsMonitor || showHaUsMonitor}
-            mode={modality === 'ha' ? 'ha' : 'prp'}
+            prepProgress={
+              modality === 'ha'
+                ? haPrepProgress
+                : modality === 'prolotherapy'
+                ? proloPrepProgress
+                : prepProgress
+            }
+            visible={showPrpUsMonitor || showHaUsMonitor || showProloUsMonitor}
+            mode={modality === 'ha' ? 'ha' : modality === 'prolotherapy' ? 'prolo' : 'prp'}
           />
           <InspectCard inspectId={inspectId} onClose={() => setInspectId(null)} />
 
@@ -780,8 +810,8 @@ export const App: React.FC = () => {
               onClick={() => handleChangeProloViewMode(proloViewMode === 'micro' ? 'macro' : 'micro')}
             >
               {proloViewMode === 'micro'
-                ? '微观渗透 · 双击或点此返回应力台'
-                : '双击止点 · 放大微观渗透信号'}
+                ? '微观止点 · 双击或点此返回外踝'
+                : '双击外踝韧带 · 放大微观加固'}
             </button>
           )}
 
@@ -792,7 +822,7 @@ export const App: React.FC = () => {
                 {modality === 'ha'
                   ? '玻璃酸钠干预 · 双击放大'
                   : modality === 'prolotherapy'
-                  ? '高渗/5% 干预 · 双击放大'
+                  ? '高渗葡萄糖干预 · 双击放大'
                   : 'PRP 靶向干预 · 双击放大'}
               </div>
               <div className="split-badge-right">未干预 · 双击放大</div>
@@ -814,7 +844,7 @@ export const App: React.FC = () => {
                 ? modality === 'ha'
                   ? '玻璃酸钠干预（双击画面或点此返回双屏）'
                   : modality === 'prolotherapy'
-                  ? '高渗/5% 干预（双击画面或点此返回双屏）'
+                  ? '高渗葡萄糖干预（双击画面或点此返回双屏）'
                   : 'PRP 靶向干预（双击画面或点此返回双屏）'
                 : '未干预 · 自然转归（双击画面或点此返回双屏）'}
             </button>
@@ -850,21 +880,40 @@ export const App: React.FC = () => {
               </div>
             ) : modality === 'prolotherapy' ? (
               <>
-                {proloChapter === 'prolo_lab' && (
-                  <ProloLabPanel
-                    mode={proloMode}
-                    onChangeMode={handleChangeProloMode}
-                    sessionProgress={proloSessionProgress}
-                    onChangeSessionProgress={(p) => {
+                {proloChapter === 'prolo_prep' && (
+                  <ProloPrepPanel
+                    prepProgress={proloPrepProgress}
+                    onChangeProgress={(p) => {
                       setPlaying(false);
-                      setProloSessionProgress(p);
+                      setProloPrepProgress(p);
                     }}
-                    stressTest={proloStressTest}
-                    onToggleStressTest={() => setProloStressTest((v) => !v)}
-                    viewMode={proloViewMode}
-                    onChangeViewMode={handleChangeProloViewMode}
+                    concentration={proloConcentration}
+                    onChangeConcentration={setProloConcentration}
+                  />
+                )}
+
+                {proloChapter === 'prolo_mechanism' && (
+                  <ProloMechanismPanel
+                    selectedDay={proloTimelineDay}
+                    onSelectDay={(d) => {
+                      setPlaying(false);
+                      setProloTimelineDay(d);
+                    }}
                     curveIndicationId={proloCurveIndicationId}
                     onSelectCurveIndication={setProloCurveIndicationId}
+                    viewMode={proloViewMode}
+                    onChangeViewMode={handleChangeProloViewMode}
+                    layers={proloLayers}
+                    onToggleLayer={(id) =>
+                      setProloLayers((prev) => ({
+                        ...prev,
+                        [id]: !prev[id],
+                      }))
+                    }
+                    compareMode={proloCompareMode}
+                    onChangeCompareMode={setProloCompareMode}
+                    stressTest={proloStressTest}
+                    onToggleStressTest={() => setProloStressTest((v) => !v)}
                   />
                 )}
 

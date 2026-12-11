@@ -68,7 +68,7 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
             onClick={() => setTab('care')}
           >
             <AlertTriangle size={13} />
-            {isHa ? '术后铺展护理' : isProlo ? '高渗与 5% 注意事项' : '围注射期注意（禁 NSAIDs）'}
+            {isHa ? '术后铺展护理' : isProlo ? '高渗围注射期注意（禁 NSAIDs）' : '围注射期注意（禁 NSAIDs）'}
           </button>
           <button
             type="button"
@@ -123,13 +123,13 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
                   {isHa
                     ? '术后 48 小时温和活动铺展提示'
                     : isProlo
-                    ? '区分浓度：高渗加固停 NSAIDs，5% 水分离无需停药'
+                    ? '高渗加固停 NSAIDs，局部微量不影响全身血糖'
                     : '用药提示：围注射期避开 NSAIDs 类药物'}
                 </strong>
                 {isHa
                   ? '注射玻璃酸钠无需抽血，也不限制正常抗炎镇痛药；但注射后 48 小时内请避免深蹲、跑跳及过头大重量发力，让凝胶平稳铺展并停留在靶区腔隙。'
                   : isProlo
-                  ? '12.5%–25% 高渗加固依靠轻微渗透刺激唤醒成纤维细胞，术后 1–2 周建议停用布洛芬/塞来昔布等 NSAIDs 类药；若仅做 5% 神经水分离，则无此停药限制，且局部微量注射对全身血糖影响极微。'
+                  ? '12.5%–25% 高渗葡萄糖依靠轻微渗透压信号唤醒成纤维细胞启动胶原修复，注射前 3–5 天及术后 1–2 周建议暂停布洛芬/塞来昔布等 NSAIDs 类抗炎药；局部点滴微量注射对全身血糖水平影响极微。'
                   : '布洛芬、双氯芬酸、扶他林、塞来昔布等非甾体抗炎药会抑制血小板聚集与脱颗粒，影响修复信号启动，建议注射前 5–7 天及注射后 1–2 周内暂停使用。'}
               </div>
               {guidelines.map((g) => (
