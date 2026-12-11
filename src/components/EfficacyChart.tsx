@@ -15,6 +15,7 @@ interface EfficacyChartProps {
   onToggleBioSubcurves: () => void;
   headerExtra?: React.ReactNode;
   defaultShowProlotherapy?: boolean;
+  defaultShowSteroid?: boolean;
 }
 
 type CurveKey = 'prp' | 'steroid' | 'ha' | 'prolotherapy' | 'rest';
@@ -27,6 +28,7 @@ export const EfficacyChart: React.FC<EfficacyChartProps> = ({
   onToggleBioSubcurves,
   headerExtra,
   defaultShowProlotherapy = false,
+  defaultShowSteroid = false,
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -204,7 +206,13 @@ export const EfficacyChart: React.FC<EfficacyChartProps> = ({
           <path d={buildPath((s) => s.ha)} fill="none" stroke="#a78bfa" strokeWidth="1.7" opacity={0.9} />
         )}
         {visibleCurves.steroid && (
-          <path d={buildPath((s) => s.steroid)} fill="none" stroke="#94a3b8" strokeWidth="1.9" strokeDasharray="5 3" />
+          <path
+            d={buildPath((s) => s.steroid)}
+            fill="none"
+            stroke={defaultShowSteroid ? '#fb7185' : '#94a3b8'}
+            strokeWidth={defaultShowSteroid ? '2.4' : '1.9'}
+            strokeDasharray={defaultShowSteroid ? undefined : '5 3'}
+          />
         )}
 
         {visibleCurves.prp && (
@@ -229,7 +237,14 @@ export const EfficacyChart: React.FC<EfficacyChartProps> = ({
           <circle cx={currX} cy={toY(currSnap.prolotherapy)} r="4.2" fill="#2dd4bf" stroke="#0f172a" strokeWidth="1.4" />
         )}
         {visibleCurves.steroid && (
-          <circle cx={currX} cy={toY(currSnap.steroid)} r="3.5" fill="#94a3b8" stroke="#0f172a" strokeWidth="1.1" />
+          <circle
+            cx={currX}
+            cy={toY(currSnap.steroid)}
+            r={defaultShowSteroid ? '4.4' : '3.5'}
+            fill={defaultShowSteroid ? '#fb7185' : '#94a3b8'}
+            stroke="#0f172a"
+            strokeWidth={defaultShowSteroid ? '1.5' : '1.1'}
+          />
         )}
       </svg>
 
@@ -243,7 +258,7 @@ export const EfficacyChart: React.FC<EfficacyChartProps> = ({
           className={`legend-chip ${visibleCurves.steroid ? 'on' : ''}`}
           onClick={() => toggleCurve('steroid')}
         >
-          <span className="factor-dot" style={{ background: '#94a3b8' }} />
+          <span className="factor-dot" style={{ background: defaultShowSteroid ? '#fb7185' : '#94a3b8' }} />
           类固醇 ({currSnap.steroid.toFixed(0)})
         </button>
         <button type="button" className={`legend-chip ${visibleCurves.ha ? 'on' : ''}`} onClick={() => toggleCurve('ha')}>

@@ -224,13 +224,13 @@ export class ProloSitesScene {
   // 1. ANKLE LATERAL LAXITY (慢性踝外侧不稳 ATFL / CFL)
   private buildAnkleLaxityDiorama(): ProloDioramaHandle {
     const lm = PRP_ANATOMY_LANDMARKS.ankle;
-    const scale = 20.0;
-    const { root, anatomy } = this.wrapCtRegion(lm.center, scale);
+    const scale = 15.5;
+    const { root, anatomy } = this.wrapCtRegion([lm.center[0], lm.center[1] - 0.004, lm.center[2] + 0.032], scale);
 
     anatomy.add(this.cloneBone('tibia_r'), this.cloneBone('fibula_r'));
 
     const mobileFoot = new THREE.Group();
-    mobileFoot.add(this.cloneBone('talus_r'), this.cloneBone('calcaneus_r'));
+    mobileFoot.add(this.cloneBone('talus_r'), this.cloneBone('calcaneus_r'), this.cloneBone('foot_distal_r'));
     anatomy.add(mobileFoot);
 
     const ligMat = new THREE.MeshStandardMaterial({ map: this.ligTex, color: 0xf4eee5, roughness: 0.42 });
@@ -292,15 +292,16 @@ export class ProloSitesScene {
   // 2. ACHILLES TENDINOPATHY / CALCANEAL ENTHESIS (跟腱病 / 跟骨止点)
   private buildAchillesTendonDiorama(): ProloDioramaHandle {
     const lm = PRP_ANATOMY_LANDMARKS.ankle;
-    const scale = 11.5;
-    const tendCenter: readonly [number, number, number] = [-0.076, 0.145, 0.028];
+    const scale = 10.2;
+    const tendCenter: readonly [number, number, number] = [-0.078, 0.138, 0.042];
     const { root, anatomy } = this.wrapCtRegion(tendCenter, scale);
 
     anatomy.add(
       this.cloneBone('tibia_r'),
       this.cloneBone('fibula_r'),
       this.cloneBone('talus_r'),
-      this.cloneBone('calcaneus_r')
+      this.cloneBone('calcaneus_r'),
+      this.cloneBone('foot_distal_r')
     );
 
     const muscleMat = new THREE.MeshStandardMaterial({ map: this.muscleTex, roughness: 0.56 });
@@ -545,14 +546,15 @@ export class ProloSitesScene {
   // 6. PLANTAR FASCIA ENTHESIS (足底筋膜止点)
   private buildPlantarEnthesisDiorama(): ProloDioramaHandle {
     const lm = PRP_ANATOMY_LANDMARKS.ankle;
-    const scale = 17.5;
-    const { root, anatomy } = this.wrapCtRegion(lm.center, scale);
+    const scale = 13.5;
+    const { root, anatomy } = this.wrapCtRegion(lm.footCenter, scale);
 
     anatomy.add(
       this.cloneBone('tibia_r'),
       this.cloneBone('fibula_r'),
       this.cloneBone('talus_r'),
-      this.cloneBone('calcaneus_r')
+      this.cloneBone('calcaneus_r'),
+      this.cloneBone('foot_distal_r')
     );
 
     const fasciaMat = new THREE.MeshStandardMaterial({ map: this.ligTex, color: 0xf4eee5, roughness: 0.44 });

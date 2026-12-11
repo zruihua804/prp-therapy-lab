@@ -47,6 +47,52 @@ PARTS = [
     {"fma": "FMA24497", "name": "calcaneus_r", "label": "Right Calcaneus", "target_tris": 1200},
 ]
 
+# Right midfoot + forefoot (each decimated individually before grouping into foot_distal_r)
+FOOT_DISTAL_PARTS = [
+    {"fma": "FMA24500", "name": "navicular_r", "target_tris": 300},
+    {"fma": "FMA24528", "name": "cuboid_r", "target_tris": 260},
+    {"fma": "FMA24521", "name": "cuneiform_med_r", "target_tris": 180},
+    {"fma": "FMA24523", "name": "cuneiform_int_r", "target_tris": 150},
+    {"fma": "FMA24525", "name": "cuneiform_lat_r", "target_tris": 160},
+    {"fma": "FMA24507", "name": "mt1_r", "target_tris": 280},
+    {"fma": "FMA24509", "name": "mt2_r", "target_tris": 240},
+    {"fma": "FMA24511", "name": "mt3_r", "target_tris": 240},
+    {"fma": "FMA24513", "name": "mt4_r", "target_tris": 240},
+    {"fma": "FMA24515", "name": "mt5_r", "target_tris": 240},
+    {"fma": "FMA43253", "name": "toe1_prox_r", "target_tris": 120},
+    {"fma": "FMA32650", "name": "toe1_dist_r", "target_tris": 120},
+    {"fma": "FMA32634", "name": "toe2_prox_r", "target_tris": 100},
+    {"fma": "FMA32642", "name": "toe2_mid_r", "target_tris": 90},
+    {"fma": "FMA32652", "name": "toe2_dist_r", "target_tris": 90},
+    {"fma": "FMA32636", "name": "toe3_prox_r", "target_tris": 100},
+    {"fma": "FMA32644", "name": "toe3_mid_r", "target_tris": 90},
+    {"fma": "FMA32654", "name": "toe3_dist_r", "target_tris": 90},
+    {"fma": "FMA32638", "name": "toe4_prox_r", "target_tris": 100},
+    {"fma": "FMA32646", "name": "toe4_mid_r", "target_tris": 90},
+    {"fma": "FMA32656", "name": "toe4_dist_r", "target_tris": 90},
+    {"fma": "FMA32640", "name": "toe5_prox_r", "target_tris": 100},
+    {"fma": "FMA230986", "name": "toe5_mid_r", "target_tris": 90},
+    {"fma": "FMA32658", "name": "toe5_dist_r", "target_tris": 90},
+]
+
+# Right distal forearm + carpals + metacarpals (each decimated independently before grouping into wrist_hand_r)
+WRIST_HAND_PARTS = [
+    {"fma": "FMA23464", "name": "radius_r", "target_tris": 700},
+    {"fma": "FMA23467", "name": "ulna_r", "target_tris": 500},
+    {"fma": "FMA24435", "name": "scaphoid_r", "target_tris": 95},
+    {"fma": "FMA24437", "name": "lunate_r", "target_tris": 90},
+    {"fma": "FMA24441", "name": "pisiform_r", "target_tris": 70},
+    {"fma": "FMA24443", "name": "trapezium_r", "target_tris": 90},
+    {"fma": "FMA23725", "name": "trapezoid_r", "target_tris": 90},
+    {"fma": "FMA24446", "name": "capitate_r", "target_tris": 100},
+    {"fma": "FMA24448", "name": "hamate_r", "target_tris": 95},
+    {"fma": "FMA24464", "name": "mc1_r", "target_tris": 150},
+    {"fma": "FMA24466", "name": "mc2_r", "target_tris": 150},
+    {"fma": "FMA24468", "name": "mc3_r", "target_tris": 150},
+    {"fma": "FMA24470", "name": "mc4_r", "target_tris": 150},
+    {"fma": "FMA24472", "name": "mc5_r", "target_tris": 150},
+]
+
 
 def ensure_stl(fma: str) -> bytes:
     LOCAL_CACHE.mkdir(parents=True, exist_ok=True)
@@ -408,6 +454,83 @@ def compute_landmarks(raw: dict[str, np.ndarray], tear_center: list[float], tear
         float(np.median(tal[:, 2])),
     ])
 
+    # Complete Foot & Posterior Tibial / Morton's Neuroma Landmarks
+    nav = raw["navicular_r"].reshape(-1, 3)
+    mt1 = raw["mt1_r"].reshape(-1, 3)
+    mt2 = raw["mt2_r"].reshape(-1, 3)
+    mt3 = raw["mt3_r"].reshape(-1, 3)
+    mt4 = raw["mt4_r"].reshape(-1, 3)
+    mt5 = raw["mt5_r"].reshape(-1, 3)
+    mt_all = np.vstack([mt1, mt2, mt3, mt4, mt5])
+
+    foot_center = 0.5 * (calc.mean(axis=0) + mt_all.mean(axis=0))
+    foot_center[1] = float(calc[:, 1].min() + 0.045)
+
+    navicular_tuberosity = nav[nav[:, 0].argmax()].copy()
+    tib_bot = float(tib[:, 1].min())
+    dist_tib_med = tib[(tib[:, 1] < tib_bot + 0.025)]
+    medial_mal_post = dist_tib_med[dist_tib_med[:, 0].argmax()].copy()
+    medial_mal_post[2] -= 0.005
+
+    ptt_mid = medial_mal_post.copy()
+    ptt_mid[0] += 0.003
+    ptt_mid[1] -= 0.008
+    ptt_mid[2] -= 0.002
+
+    tib_ptt_band = tib[(tib[:, 1] > tib_bot + 0.088) & (tib[:, 1] < tib_bot + 0.104)]
+    ptt_prox = (
+        tib_ptt_band[tib_ptt_band[:, 0].argmax()].copy()
+        if len(tib_ptt_band)
+        else medial_mal_post + np.array([0.0, 0.095, 0.0])
+    )
+    ptt_prox[0] += 0.002
+    ptt_prox[2] -= 0.006
+
+    mt3_head = mt3[mt3[:, 2] > float(mt3[:, 2].max()) - 0.009].mean(axis=0)
+    mt4_head = mt4[mt4[:, 2] > float(mt4[:, 2].max()) - 0.009].mean(axis=0)
+    morton_web_34 = 0.5 * (mt3_head + mt4_head)
+    morton_web_34[1] -= 0.003
+    forefoot_center = mt_all.mean(axis=0)
+
+    # Wrist / Hand (De Quervain's Radial Styloid Tenosynovitis)
+    rad = raw["radius_r"].reshape(-1, 3)
+    uln = raw["ulna_r"].reshape(-1, 3)
+    scaph = raw["scaphoid_r"].reshape(-1, 3)
+    mc1 = raw["mc1_r"].reshape(-1, 3)
+
+    distal_is_lower = float(mc1[:, 1].mean()) < float(rad[:, 1].mean())
+    if distal_is_lower:
+        rad_dist = rad[rad[:, 1] < float(rad[:, 1].min()) + 0.018]
+        uln_dist = uln[uln[:, 1] < float(uln[:, 1].min()) + 0.018]
+        prox_sign = 1.0
+    else:
+        rad_dist = rad[rad[:, 1] > float(rad[:, 1].max()) - 0.018]
+        uln_dist = uln[uln[:, 1] > float(uln[:, 1].max()) - 0.018]
+        prox_sign = -1.0
+
+    rad_dist_center = rad_dist.mean(axis=0)
+    uln_dist_center = uln_dist.mean(axis=0)
+    radial_dir = rad_dist_center - uln_dist_center
+    radial_dir[1] = 0.0
+    radial_dir = radial_dir / (np.linalg.norm(radial_dir) + 1e-12)
+
+    radial_styloid = rad_dist[(rad_dist @ radial_dir).argmax()].copy()
+    mc1_base_idx = np.linalg.norm(mc1 - scaph.mean(axis=0), axis=1).argsort()[: max(6, len(mc1) // 6)]
+    mc1_base = mc1[mc1_base_idx].mean(axis=0)
+    apl_epb_dist = mc1_base + radial_dir * 0.0025
+
+    styloid_y = float(radial_styloid[1])
+    prox_band = rad[np.abs(rad[:, 1] - (styloid_y + prox_sign * 0.045)) < 0.008]
+    apl_epb_prox = (
+        prox_band[(prox_band @ radial_dir).argmax()].copy()
+        if len(prox_band)
+        else radial_styloid + np.array([0.0, prox_sign * 0.045, 0.0])
+    )
+    apl_epb_prox = apl_epb_prox + radial_dir * 0.0025
+
+    wrist_center = 0.5 * (rad_dist_center + scaph.mean(axis=0))
+    wrist_center[1] = 0.5 * (float(radial_styloid[1]) + float(mc1_base[1]))
+
     # 2. Knee (cartilage)
     fem_bot = float(np.percentile(fem[:, 1], 0.5))
     dist_fem = fem[fem[:, 1] < fem_bot + 0.035]
@@ -546,6 +669,8 @@ def compute_landmarks(raw: dict[str, np.ndarray], tear_center: list[float], tear
     print(f"Achilles: prox={v3(achilles_prox)} -> calc={v3(achilles_insert)}")
     print(f"Rectus Femoris: AIIS={v3(aiis_pt)} -> Patella={v3(pat_top_pt)}")
     print(f"SI Joint Right cleft={v3(si_joint_cleft_r)} | PSIS_R={v3(psis_r)}")
+    print(f"Foot center={v3(foot_center)} | Navicular={v3(navicular_tuberosity)} | Morton 3-4={v3(morton_web_34)}")
+    print(f"Wrist center={v3(wrist_center)} | Radial styloid={v3(radial_styloid)} | Radial dir={v3(radial_dir)}")
 
     return {
         "ankle": {
@@ -562,6 +687,22 @@ def compute_landmarks(raw: dict[str, np.ndarray], tear_center: list[float], tear
             "plantarDistalMed": v3(plantar_distal_med),
             "plantarDistalMid": v3(plantar_distal_mid),
             "plantarDistalLat": v3(plantar_distal_lat),
+            "footCenter": v3(foot_center),
+            "navicularTuberosity": v3(navicular_tuberosity),
+            "medialMalleolusPost": v3(medial_mal_post),
+            "pttProx": v3(ptt_prox),
+            "pttMid": v3(ptt_mid),
+            "metatarsal3Head": v3(mt3_head),
+            "metatarsal4Head": v3(mt4_head),
+            "mortonWeb34": v3(morton_web_34),
+            "forefootCenter": v3(forefoot_center),
+        },
+        "wrist": {
+            "center": v3(wrist_center),
+            "radialStyloid": v3(radial_styloid),
+            "aplEpbProx": v3(apl_epb_prox),
+            "aplEpbDist": v3(apl_epb_dist),
+            "radialDir": v3(radial_dir),
         },
         "knee": {
             "center": v3(knee_center),
@@ -607,6 +748,34 @@ def compute_landmarks(raw: dict[str, np.ndarray], tear_center: list[float], tear
     }
 
 
+def build_grouped_mesh(
+    group_name: str,
+    subparts: list[dict],
+    raw_meshes: dict[str, np.ndarray],
+) -> dict:
+    all_verts: list[np.ndarray] = []
+    all_nrms: list[np.ndarray] = []
+    all_idx: list[np.ndarray] = []
+    vert_offset = 0
+
+    for sub in subparts:
+        raw_bytes = ensure_stl(sub["fma"])
+        tris = parse_binary_stl(raw_bytes)
+        raw_meshes[sub["name"]] = tris
+        verts, normals, indices = weld_and_decimate(tris, sub["target_tris"])
+        all_verts.append(verts)
+        all_nrms.append(normals)
+        all_idx.append(indices.astype(np.uint32) + vert_offset)
+        vert_offset += len(verts)
+
+    assert vert_offset < 65535, f"{group_name} vertex count {vert_offset} exceeds uint16 limit"
+    merged_verts = np.vstack(all_verts).astype(np.float32)
+    merged_nrms = np.vstack(all_nrms).astype(np.float32)
+    merged_idx = np.vstack(all_idx).astype(np.uint16)
+    print(f"  {group_name:14s}: {len(merged_idx):5d} tris ({vert_offset} verts across {len(subparts)} bones)")
+    return {"name": group_name, "verts": merged_verts, "normals": merged_nrms, "indices": merged_idx}
+
+
 def main() -> None:
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     LANDMARKS_TS.parent.mkdir(parents=True, exist_ok=True)
@@ -634,6 +803,14 @@ def main() -> None:
         else:
             total_tris += len(indices)
             mesh_entries.append({"name": part["name"], "verts": verts, "normals": normals, "indices": indices})
+
+    foot_group = build_grouped_mesh("foot_distal_r", FOOT_DISTAL_PARTS, raw_meshes)
+    total_tris += len(foot_group["indices"])
+    mesh_entries.append(foot_group)
+
+    wrist_group = build_grouped_mesh("wrist_hand_r", WRIST_HAND_PARTS, raw_meshes)
+    total_tris += len(wrist_group["indices"])
+    mesh_entries.append(wrist_group)
 
     # Extract hyaline cartilage shells on right femur condyles and tibial plateau
     fv, fn_v, fi = built_meshes["femur_r"]
@@ -690,7 +867,7 @@ def main() -> None:
 
     attr_md = """# Anatomical 3D Bone Model Attribution
 
-`prp-anatomy.glb` (pelvis, sacrum, lumbar L4–L5, right lower limb & ankle bones) is derived from **BodyParts3D** (© The Database Center for Life Science, licensed under **CC Attribution-Share Alike 2.1 Japan**).
+`prp-anatomy.glb` (pelvis, sacrum, lumbar L4–L5, right shoulder, right wrist/hand bones, right lower limb & complete right foot/ankle bones) is derived from **BodyParts3D** (© The Database Center for Life Science, licensed under **CC Attribution-Share Alike 2.1 Japan**).
 
 - Original dataset: [BodyParts3D](https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html), release 3.0.
 - Citation: Mitsuhashi N et al., *Nucleic Acids Res.* 2009;37:D782–D785. DOI: `10.1093/nar/gkn613`.

@@ -4,7 +4,7 @@ import { Radio } from 'lucide-react';
 interface UltrasoundMonitorProps {
   prepProgress: number;
   visible: boolean;
-  mode?: 'prp' | 'ha' | 'prolo';
+  mode?: 'prp' | 'ha' | 'prolo' | 'steroid';
 }
 
 function clamp01(v: number): number {
@@ -77,20 +77,22 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({
       ctx.stroke();
     }
 
-    // 5. Target space: PRP targets intrasubstance cleft; HA targets gliding space ABOVE tendon; Prolo targets bony enthesis junction
+    // 5. Target space: PRP targets intrasubstance cleft; HA & Steroid target gliding space ABOVE tendon (avoiding tendon core); Prolo targets bony enthesis junction
     const isHa = mode === 'ha';
     const isProlo = mode === 'prolo';
+    const isSteroid = mode === 'steroid';
     const lesionX = isProlo ? W * 0.56 : W * 0.52;
-    const lesionY = isHa ? tendonTop - 8 : isProlo ? 114 : (tendonTop + tendonBot) * 0.5;
-    const delivery = isHa || isProlo ? smoothstep(0.68, 0.96, prepProgress) : smoothstep(0.85, 0.99, prepProgress);
+    const lesionY = isHa || isSteroid ? tendonTop - 8 : isProlo ? 114 : (tendonTop + tendonBot) * 0.5;
+    const delivery =
+      isHa || isProlo || isSteroid ? smoothstep(0.68, 0.96, prepProgress) : smoothstep(0.85, 0.99, prepProgress);
 
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(
       lesionX,
       lesionY,
-      isHa ? 44 + delivery * 18 : isProlo ? 28 + delivery * 10 : 34,
-      isHa ? 6 + delivery * 9 : isProlo ? 9 + delivery * 4 : 14,
+      isHa || isSteroid ? 44 + delivery * 18 : isProlo ? 28 + delivery * 10 : 34,
+      isHa || isSteroid ? 6 + delivery * 9 : isProlo ? 9 + delivery * 4 : 14,
       0,
       0,
       Math.PI * 2
@@ -99,12 +101,16 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({
       ? `rgba(139, 92, 246, ${0.32 + delivery * 0.45})`
       : isProlo
       ? `rgba(45, 212, 191, ${0.28 + delivery * 0.48})`
+      : isSteroid
+      ? `rgba(251, 113, 133, ${0.35 + (1 - delivery * 0.55) * 0.32})`
       : 'rgba(3, 7, 14, 0.88)';
     ctx.fill();
     ctx.strokeStyle = isHa
       ? 'rgba(167, 139, 250, 0.65)'
       : isProlo
       ? 'rgba(45, 212, 191, 0.7)'
+      : isSteroid
+      ? 'rgba(251, 191, 36, 0.72)'
       : 'rgba(148, 163, 184, 0.35)';
     ctx.lineWidth = 1;
     ctx.stroke();
@@ -147,7 +153,8 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({
     ctx.stroke();
 
     // 8. Real-time Hyperechoic In-Plane Needle Shaft & Tip
-    const advance = isHa || isProlo ? smoothstep(0.36, 0.66, prepProgress) : smoothstep(0.76, 0.9, prepProgress);
+    const advance =
+      isHa || isProlo || isSteroid ? smoothstep(0.36, 0.66, prepProgress) : smoothstep(0.76, 0.9, prepProgress);
     const startX = 12;
     const startY = 14;
     const tipX = startX + (lesionX - startX) * advance;
@@ -161,7 +168,7 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({
     ctx.stroke();
 
     // Bright bevel tip reflection
-    ctx.fillStyle = isHa ? '#c4b5fd' : isProlo ? '#5eead4' : '#fde047';
+    ctx.fillStyle = isHa ? '#c4b5fd' : isProlo ? '#5eead4' : isSteroid ? '#fbbf24' : '#fde047';
     ctx.beginPath();
     ctx.arc(tipX, tipY, 3.2, 0, Math.PI * 2);
     ctx.fill();
@@ -170,13 +177,15 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({
     if (delivery > 0.04) {
       for (let i = 0; i < 16; i++) {
         const ang = i * 2.1;
-        const rad = delivery * (4 + (i % 5) * (isHa ? 6.2 : 4.5));
-        const bx = lesionX + Math.cos(ang) * rad * (isHa ? 1.85 : 1.4);
-        const by = lesionY + Math.sin(ang) * rad * (isHa ? 0.38 : 0.55);
+        const rad = delivery * (4 + (i % 5) * (isHa || isSteroid ? 6.2 : 4.5));
+        const bx = lesionX + Math.cos(ang) * rad * (isHa || isSteroid ? 1.85 : 1.4);
+        const by = lesionY + Math.sin(ang) * rad * (isHa || isSteroid ? 0.38 : 0.55);
         ctx.fillStyle = isHa
           ? `rgba(196, 181, 253, ${0.42 + delivery * 0.48})`
           : isProlo
           ? `rgba(94, 234, 212, ${0.44 + delivery * 0.46})`
+          : isSteroid
+          ? `rgba(254, 240, 138, ${0.48 + delivery * 0.44})`
           : `rgba(253, 224, 71, ${0.4 + delivery * 0.5})`;
         ctx.beginPath();
         ctx.arc(bx, by, 1.8, 0, Math.PI * 2);
@@ -202,7 +211,13 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
           <Radio size={12} style={{ color: '#38bdf8' }} />
           <strong>
-            {mode === 'ha' ? 'B 超滑动间隙切面' : mode === 'prolo' ? 'B 超止点引导切面' : 'B 超实时切面'}
+            {mode === 'ha'
+              ? 'B 超滑动间隙切面'
+              : mode === 'prolo'
+              ? 'B 超止点引导切面'
+              : mode === 'steroid'
+              ? 'B 超腱鞘/滑囊切面'
+              : 'B 超实时切面'}
           </strong>
         </span>
         <span style={{ fontSize: 10, color: '#94a3b8' }}>
@@ -210,6 +225,8 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({
             ? '腱外/滑囊隙水分离 · 避血管神经'
             : mode === 'prolo'
             ? '骨止点分点注药 · 避血管神经'
+            : mode === 'steroid'
+            ? '鞘内避肌腱 · 避血管神经'
             : '平面内进针 · 避让血管神经'}
         </span>
       </div>

@@ -32,11 +32,12 @@ export const TREATMENT_MODALITIES: ModalityPortMeta[] = [
   {
     id: 'steroid',
     shortLabel: '类固醇',
-    fullName: '糖皮质激素（局部抗炎阻滞）',
-    status: 'planned',
-    scopeTag: '端口预留 · 急性抗炎',
-    briefNote: '强效快速抑制急性局部炎症渗出与疼痛传导，多用于短期症状控制，不直接促进胶原再生（该模块 3D 演示端口已预留）。',
-    primaryRole: '快速控炎 · 短期镇痛',
+    fullName: '类固醇 / 复方倍他米松（快速消炎与无痛康复窗口）',
+    status: 'active',
+    scopeTag: '快速消炎 · 无痛康复窗口',
+    briefNote:
+      '采用 1 支复方倍他米松配伍 2 mL 利多卡因与 2 mL 0.9% 氯化钠精准注入腱鞘、滑囊或关节腔，快速吸收急慢性炎症，打开 2–6 周无痛康复窗口期。',
+    primaryRole: '快速控炎消肿 · 无痛康复窗口 · 腱鞘/滑囊/神经瘤',
   },
   {
     id: 'prolotherapy',

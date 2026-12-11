@@ -5,6 +5,7 @@ import type { TreatmentModalityId } from '../data/modalities';
 import type { ChapterId, IndicationId, MechanismLayerId, PrpFormulation } from '../data/prpData';
 import type { HaChapterId, HaFormulation, HaIndicationId, HaLayerId } from '../data/haData';
 import type { ProloChapterId, ProloConcentration, ProloLayerId, ProloSiteId } from '../data/proloData';
+import type { SteroidChapterId, SteroidLayerId, SteroidSiteId } from '../data/steroidData';
 import type { HealingPhaseId } from '../model/efficacyModel';
 import { PreparationScene } from './scenes/PreparationScene';
 import { MechanismScene } from './scenes/MechanismScene';
@@ -15,6 +16,9 @@ import { HaIndicationsScene } from './scenes/HaIndicationsScene';
 import { ProloPrepScene } from './scenes/ProloPrepScene';
 import { ProloMechanismScene } from './scenes/ProloMechanismScene';
 import { ProloSitesScene } from './scenes/ProloSitesScene';
+import { SteroidPrepScene } from './scenes/SteroidPrepScene';
+import { SteroidMechanismScene } from './scenes/SteroidMechanismScene';
+import { SteroidSitesScene } from './scenes/SteroidSitesScene';
 
 export interface CameraPreset {
   id: string;
@@ -66,6 +70,17 @@ export interface EngineSceneParams {
   proloSiteProgress: number;
   proloShowNeedle: boolean;
   proloSiteViewMode: IndicationViewMode;
+  // Steroid (类固醇 / 复方倍他米松)
+  steroidChapter: SteroidChapterId;
+  steroidPrepProgress: number;
+  steroidTimelineDay: number;
+  steroidLayers: Record<SteroidLayerId, boolean>;
+  steroidCompareMode: 'steroid' | 'untreated';
+  steroidViewMode: MechViewMode;
+  steroidSiteId: SteroidSiteId;
+  steroidSiteProgress: number;
+  steroidShowNeedle: boolean;
+  steroidSiteViewMode: IndicationViewMode;
 }
 
 export class PrpSceneEngine {
@@ -90,6 +105,10 @@ export class PrpSceneEngine {
   private proloMechanismScene: ProloMechanismScene;
   private proloSitesScene: ProloSitesScene;
 
+  private steroidPrepScene: SteroidPrepScene;
+  private steroidMechanismScene: SteroidMechanismScene;
+  private steroidSitesScene: SteroidSitesScene;
+
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerDownPos = { x: 0, y: 0 };
@@ -98,6 +117,7 @@ export class PrpSceneEngine {
   private onToggleMechViewModeCallback?: (nextMode: MechViewMode) => void;
   private onToggleHaViewModeCallback?: (nextMode: MechViewMode) => void;
   private onToggleProloViewModeCallback?: (nextMode: MechViewMode) => void;
+  private onToggleSteroidViewModeCallback?: (nextMode: MechViewMode) => void;
 
   private rafId: number | null = null;
   private clock = new THREE.Clock();
@@ -114,7 +134,8 @@ export class PrpSceneEngine {
     onDoubleClickPane?: (side: 'left' | 'right') => void,
     onToggleMechViewMode?: (nextMode: MechViewMode) => void,
     onToggleHaViewMode?: (nextMode: MechViewMode) => void,
-    onToggleProloViewMode?: (nextMode: MechViewMode) => void
+    onToggleProloViewMode?: (nextMode: MechViewMode) => void,
+    onToggleSteroidViewMode?: (nextMode: MechViewMode) => void
   ) {
     this.container = container;
     this.params = { ...initialParams };
@@ -123,6 +144,7 @@ export class PrpSceneEngine {
     this.onToggleMechViewModeCallback = onToggleMechViewMode;
     this.onToggleHaViewModeCallback = onToggleHaViewMode;
     this.onToggleProloViewModeCallback = onToggleProloViewMode;
+    this.onToggleSteroidViewModeCallback = onToggleSteroidViewMode;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -169,6 +191,10 @@ export class PrpSceneEngine {
     this.proloMechanismScene = new ProloMechanismScene();
     this.proloSitesScene = new ProloSitesScene();
 
+    this.steroidPrepScene = new SteroidPrepScene();
+    this.steroidMechanismScene = new SteroidMechanismScene();
+    this.steroidSitesScene = new SteroidSitesScene();
+
     this.rootGroup.add(this.prepScene.group);
     this.rootGroup.add(this.mechScene.group);
     this.rootGroup.add(this.indicationsScene.group);
@@ -178,6 +204,9 @@ export class PrpSceneEngine {
     this.rootGroup.add(this.proloPrepScene.group);
     this.rootGroup.add(this.proloMechanismScene.group);
     this.rootGroup.add(this.proloSitesScene.group);
+    this.rootGroup.add(this.steroidPrepScene.group);
+    this.rootGroup.add(this.steroidMechanismScene.group);
+    this.rootGroup.add(this.steroidSitesScene.group);
 
     this.syncVisibility();
     this.applyDefaultCamera(initialParams.chapter, initialParams.indicationId, initialParams.mechViewMode);
@@ -223,11 +252,12 @@ export class PrpSceneEngine {
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
-    // Split-screen double-click maximize/restore (PRP Ch3, HA Ch3, or Prolo Ch2)
+    // Split-screen double-click maximize/restore (PRP Ch3, HA Ch3, Prolo Ch3, Steroid Ch3)
     const inSplitChapter =
       (this.params.modality === 'prp' && this.params.chapter === 'indications') ||
       (this.params.modality === 'ha' && this.params.haChapter === 'ha_indications') ||
-      (this.params.modality === 'prolotherapy' && this.params.proloChapter === 'prolo_sites');
+      (this.params.modality === 'prolotherapy' && this.params.proloChapter === 'prolo_sites') ||
+      (this.params.modality === 'steroid' && this.params.steroidChapter === 'steroid_sites');
 
     if (inSplitChapter && this.onDoubleClickPaneCallback) {
       const side = e.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
@@ -326,6 +356,38 @@ export class PrpSceneEngine {
           curr = curr.parent;
         }
       }
+      return;
+    }
+
+    // Steroid Mechanism (Medial Ankle PTT Tenosynovitis) Macro <-> Micro double-click
+    if (
+      this.params.modality === 'steroid' &&
+      this.params.steroidChapter === 'steroid_mechanism' &&
+      this.onToggleSteroidViewModeCallback
+    ) {
+      if (this.params.steroidViewMode === 'micro') {
+        this.onToggleSteroidViewModeCallback('macro');
+        return;
+      }
+      this.updatePointerNdc(e.clientX, e.clientY, rect);
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      const hits = this.raycaster.intersectObjects(this.steroidMechanismScene.group.children, true);
+      const stIds = new Set(['steroid_ptt_tendon', 'steroid_sheath_inflammation', 'steroid_crystal_flare']);
+      for (const h of hits) {
+        if (!h.object.visible) continue;
+        let curr: THREE.Object3D | null = h.object;
+        while (curr && curr !== this.steroidMechanismScene.group) {
+          if (!curr.visible) break;
+          if (
+            curr.userData?.steroidDoubleClickTarget === true ||
+            (typeof curr.userData?.inspectId === 'string' && stIds.has(curr.userData.inspectId))
+          ) {
+            this.onToggleSteroidViewModeCallback('micro');
+            return;
+          }
+          curr = curr.parent;
+        }
+      }
     }
   };
 
@@ -368,7 +430,10 @@ export class PrpSceneEngine {
         this.params.haIndicationViewMode === 'split') ||
       (this.params.modality === 'prolotherapy' &&
         this.params.proloChapter === 'prolo_sites' &&
-        this.params.proloSiteViewMode === 'split');
+        this.params.proloSiteViewMode === 'split') ||
+      (this.params.modality === 'steroid' &&
+        this.params.steroidChapter === 'steroid_sites' &&
+        this.params.steroidSiteViewMode === 'split');
 
     if (isSplit) {
       const relX = clientX - rect.left;
@@ -401,6 +466,16 @@ export class PrpSceneEngine {
   }
 
   private getActiveGroup(): THREE.Group {
+    if (this.params.modality === 'steroid') {
+      switch (this.params.steroidChapter) {
+        case 'steroid_prep':
+          return this.steroidPrepScene.group;
+        case 'steroid_mechanism':
+          return this.steroidMechanismScene.group;
+        case 'steroid_sites':
+          return this.steroidSitesScene.group;
+      }
+    }
     if (this.params.modality === 'prolotherapy') {
       switch (this.params.proloChapter) {
         case 'prolo_prep':
@@ -432,9 +507,10 @@ export class PrpSceneEngine {
   }
 
   private syncVisibility(): void {
-    const isPrp = this.params.modality === 'prp' || this.params.modality === 'steroid';
+    const isPrp = this.params.modality === 'prp';
     const isHa = this.params.modality === 'ha';
     const isProlo = this.params.modality === 'prolotherapy';
+    const isSteroid = this.params.modality === 'steroid';
 
     this.prepScene.group.visible = isPrp && this.params.chapter === 'preparation';
     this.mechScene.group.visible = isPrp && this.params.chapter === 'mechanism';
@@ -447,6 +523,10 @@ export class PrpSceneEngine {
     this.proloPrepScene.group.visible = isProlo && this.params.proloChapter === 'prolo_prep';
     this.proloMechanismScene.group.visible = isProlo && this.params.proloChapter === 'prolo_mechanism';
     this.proloSitesScene.group.visible = isProlo && this.params.proloChapter === 'prolo_sites';
+
+    this.steroidPrepScene.group.visible = isSteroid && this.params.steroidChapter === 'steroid_prep';
+    this.steroidMechanismScene.group.visible = isSteroid && this.params.steroidChapter === 'steroid_mechanism';
+    this.steroidSitesScene.group.visible = isSteroid && this.params.steroidChapter === 'steroid_sites';
   }
 
   public updateParams(next: EngineSceneParams): void {
@@ -464,11 +544,16 @@ export class PrpSceneEngine {
     const proloSiteChanged = next.proloSiteId !== prev.proloSiteId;
     const proloViewChanged = next.proloViewMode !== prev.proloViewMode;
 
+    const steroidChapterChanged = next.steroidChapter !== prev.steroidChapter;
+    const steroidSiteChanged = next.steroidSiteId !== prev.steroidSiteId;
+    const steroidViewChanged = next.steroidViewMode !== prev.steroidViewMode;
+
     this.params = { ...next };
     this.syncVisibility();
     this.mechScene.setViewMode(next.mechViewMode);
     this.haMechanismScene.setViewMode(next.haViewMode);
     this.proloMechanismScene.setViewMode(next.proloViewMode);
+    this.steroidMechanismScene.setViewMode(next.steroidViewMode);
 
     const isMicroPrp = next.modality === 'prp' && next.chapter === 'mechanism' && next.mechViewMode === 'micro';
     const isMicroHa = next.modality === 'ha' && next.haChapter === 'ha_mechanism' && next.haViewMode === 'micro';
@@ -476,7 +561,30 @@ export class PrpSceneEngine {
       next.modality === 'prolotherapy' &&
       next.proloChapter === 'prolo_mechanism' &&
       next.proloViewMode === 'micro';
-    this.controls.minDistance = isMicroPrp || isMicroHa || isMicroProlo ? 1.8 : 2.4;
+    const isMicroSteroid =
+      next.modality === 'steroid' &&
+      next.steroidChapter === 'steroid_mechanism' &&
+      next.steroidViewMode === 'micro';
+    this.controls.minDistance = isMicroPrp || isMicroHa || isMicroProlo || isMicroSteroid ? 1.8 : 2.4;
+
+    if (next.modality === 'steroid') {
+      if (modalityChanged || steroidChapterChanged) {
+        this.applyDefaultSteroidCamera(next.steroidChapter, next.steroidSiteId, next.steroidViewMode);
+      } else if (next.steroidChapter === 'steroid_sites' && steroidSiteChanged) {
+        this.applyDefaultSteroidCamera('steroid_sites', next.steroidSiteId, next.steroidViewMode);
+      } else if (next.steroidChapter === 'steroid_mechanism' && steroidViewChanged) {
+        if (next.steroidViewMode === 'micro') {
+          this.camera.position.set(0.05, 1.15, 5.15);
+          this.controls.target.set(0, -0.1, 0);
+          this.applyDefaultSteroidCamera('steroid_mechanism', next.steroidSiteId, 'micro');
+        } else {
+          this.camera.position.set(4.3, 1.15, 2.25);
+          this.controls.target.set(0, -0.05, 0.08);
+          this.applyDefaultSteroidCamera('steroid_mechanism', next.steroidSiteId, 'macro');
+        }
+      }
+      return;
+    }
 
     if (next.modality === 'prolotherapy') {
       if (modalityChanged || proloChapterChanged) {
@@ -566,6 +674,88 @@ export class PrpSceneEngine {
     }
   }
 
+  public applyDefaultSteroidCamera(
+    steroidChapter: SteroidChapterId,
+    steroidSiteId: SteroidSiteId,
+    steroidViewMode: MechViewMode = this.params.steroidViewMode
+  ): void {
+    const presets = this.getSteroidCameraPresets(steroidChapter, steroidSiteId, steroidViewMode);
+    if (presets.length > 0) {
+      this.setCameraPreset(presets[0]);
+    }
+  }
+
+  public getSteroidCameraPresets(
+    steroidChapter: SteroidChapterId,
+    steroidSiteId: SteroidSiteId,
+    steroidViewMode: MechViewMode = 'macro'
+  ): CameraPreset[] {
+    if (steroidChapter === 'steroid_prep') {
+      return [
+        { id: 'st_prep_overview', label: '配比全景', position: [0.25, 1.35, 6.85], target: [0, 0.05, 0] },
+        { id: 'st_prep_syringe', label: '5 mL 配液', position: [1.65, 0.85, 4.35], target: [0, 0.12, 0.15] },
+        { id: 'st_prep_us', label: '超声腱鞘', position: [-1.15, 1.45, 5.05], target: [0.22, -0.45, 0] },
+      ];
+    }
+    if (steroidChapter === 'steroid_mechanism') {
+      if (steroidViewMode === 'micro') {
+        return [
+          { id: 'st_micro_front', label: '腱鞘微观全景', position: [0.05, 1.15, 5.15], target: [0, -0.1, 0] },
+          { id: 'st_micro_crystals', label: '微晶与滑膜腔', position: [-0.25, 0.72, 3.3], target: [0, 0.1, 0] },
+          { id: 'st_micro_side', label: '肌腱滑动轴', position: [2.5, 1.45, 3.55], target: [0, -0.1, 0] },
+        ];
+      }
+      return [
+        { id: 'ptt_medial', label: '足踝内侧全景', position: [4.3, 1.15, 2.25], target: [0, -0.05, 0.08] },
+        { id: 'ptt_close', label: '内踝腱鞘特写', position: [3.2, 0.65, 0.75], target: [0.35, 0.12, -0.35] },
+        { id: 'ptt_dorsal', label: '足背前内俯视', position: [1.85, 2.25, 3.85], target: [0, -0.05, 0.08] },
+      ];
+    }
+
+    // steroid_sites
+    if (steroidSiteId === 'ptt_tenosynovitis') {
+      return [
+        { id: 'st_ptt_med', label: '内踝胫后肌腱', position: [4.15, 1.1, 2.2], target: [0, -0.05, 0.08] },
+        { id: 'st_ptt_close', label: '舟骨止点特写', position: [3.2, 0.6, 0.9], target: [0.3, 0.05, -0.25] },
+        { id: 'st_ptt_ant', label: '足前内斜位', position: [1.7, 2.1, 3.8], target: [0, -0.05, 0.08] },
+      ];
+    }
+    if (steroidSiteId === 'de_quervain') {
+      return [
+        { id: 'dq_radial_obq', label: '桡骨茎突前外位', position: [-3.85, 0.85, 2.45], target: [0, 0, 0] },
+        { id: 'dq_radial', label: '正桡侧视角', position: [-4.35, 0.45, 0.35], target: [0, 0, 0] },
+        { id: 'dq_dorsal', label: '腕背侧视角', position: [-0.8, 1.05, -4.15], target: [0, 0, 0] },
+      ];
+    }
+    if (steroidSiteId === 'subacromial_bursitis') {
+      return [
+        { id: 'st_sub_obq', label: '肩峰下滑囊位', position: [-1.85, 1.75, 2.15], target: [-0.15, 0.18, -0.05] },
+        { id: 'st_sub_close', label: '囊腔消炎特写', position: [-1.45, 0.85, 1.35], target: [-0.26, 0.21, -0.08] },
+        { id: 'st_sub_post', label: '后上方视角', position: [-1.8, 1.8, -2.05], target: [-0.05, 0.15, 0] },
+      ];
+    }
+    if (steroidSiteId === 'knee_synovitis') {
+      return [
+        { id: 'st_knee_ant', label: '前内关节隙', position: [1.55, 0.4, 4.0], target: [0, 0.04, 0] },
+        { id: 'st_knee_front', label: '正前视角', position: [0.0, 0.35, 4.35], target: [0, 0.04, 0] },
+        { id: 'st_knee_med', label: '内侧滑膜腔', position: [3.35, 0.4, 2.05], target: [0, 0.04, 0] },
+      ];
+    }
+    if (steroidSiteId === 'morton_neuroma') {
+      return [
+        { id: 'morton_dorsal_obq', label: '前足背侧入路', position: [-1.65, 3.25, 3.35], target: [0, -0.08, 0.18] },
+        { id: 'morton_ant', label: '3–4 跖蹼特写', position: [-0.65, 1.95, 3.65], target: [-0.15, -0.08, 0.25] },
+        { id: 'morton_plantar', label: '足底仰视观察', position: [-1.2, -2.65, 3.35], target: [0, -0.05, 0.18] },
+      ];
+    }
+    // trochanteric_bursitis
+    return [
+      { id: 'st_tro_lat', label: '大转子前外位', position: [-2.7, 0.55, 3.1], target: [-0.18, 0, 0] },
+      { id: 'st_tro_direct', label: '髋外侧正位', position: [-3.9, 0.35, 0.45], target: [-0.18, 0, 0] },
+      { id: 'st_tro_sup', label: '滑囊俯斜位', position: [-2.2, 2.1, 2.3], target: [-0.18, 0, 0] },
+    ];
+  }
+
   public getProloCameraPresets(
     proloChapter: ProloChapterId,
     proloSiteId: ProloSiteId,
@@ -587,25 +777,25 @@ export class PrpSceneEngine {
         ];
       }
       return [
-        { id: 'atfl_oblique', label: '外踝 ATFL 全景', position: [-3.9, 0.75, 3.2], target: [0, 0.05, 0] },
-        { id: 'atfl_close', label: '止点特写', position: [-3.1, 0.42, 2.05], target: [-0.45, 0.0, 0.05] },
-        { id: 'atfl_ant', label: '前外侧视角', position: [-1.1, 0.75, 4.25], target: [0, 0.02, 0] },
+        { id: 'atfl_oblique', label: '外踝足部全景', position: [-4.2, 0.92, 3.6], target: [0, -0.05, 0.15] },
+        { id: 'atfl_close', label: '止点特写', position: [-3.2, 0.55, 2.2], target: [-0.35, 0.0, -0.15] },
+        { id: 'atfl_ant', label: '前外侧视角', position: [-1.45, 0.95, 4.45], target: [0, -0.02, 0.1] },
       ];
     }
 
     // prolo_sites
     if (proloSiteId === 'ankle_laxity') {
       return [
-        { id: 'ankle_antlat', label: '外踝前外位', position: [-3.8, 0.72, 3.15], target: [0, 0.02, 0] },
-        { id: 'ankle_lat', label: '外踝正侧位', position: [-4.2, 0.35, 0.5], target: [0, 0, 0] },
-        { id: 'ankle_ant', label: '正前对比', position: [-0.85, 0.72, 4.25], target: [0, 0, 0] },
+        { id: 'ankle_antlat', label: '外踝足部全貌', position: [-4.15, 0.9, 3.55], target: [0, -0.04, 0.12] },
+        { id: 'ankle_lat', label: '外踝正侧位', position: [-4.55, 0.55, 0.7], target: [0, -0.02, 0.1] },
+        { id: 'ankle_ant', label: '正前对比', position: [-1.15, 0.85, 4.45], target: [0, 0, 0.08] },
       ];
     }
     if (proloSiteId === 'achilles_tendon') {
       return [
-        { id: 'achilles_postlat', label: '跟腱后外位', position: [-3.9, 0.55, -3.6], target: [0, 0, 0] },
-        { id: 'achilles_post', label: '正后视角', position: [0.0, 0.45, -4.5], target: [0, 0, 0] },
-        { id: 'achilles_lat', label: '外侧纵切', position: [-4.5, 0.35, 0.4], target: [0, 0, 0] },
+        { id: 'achilles_postlat', label: '跟腱后外位', position: [-4.1, 0.65, -3.75], target: [0, -0.02, 0.05] },
+        { id: 'achilles_post', label: '正后视角', position: [0.0, 0.55, -4.65], target: [0, -0.02, 0.05] },
+        { id: 'achilles_lat', label: '外侧纵切', position: [-4.65, 0.45, 0.45], target: [0, -0.02, 0.08] },
       ];
     }
     if (proloSiteId === 'si_ligament') {
@@ -631,9 +821,9 @@ export class PrpSceneEngine {
     }
     // plantar_enthesis
     return [
-      { id: 'plantar_med', label: '足底内侧位', position: [3.35, -0.85, 2.55], target: [0, -0.05, 0] },
-      { id: 'plantar_inf', label: '足底仰视', position: [0.3, -3.55, 2.2], target: [0, 0, 0] },
-      { id: 'plantar_arch', label: '内侧纵弓', position: [4.15, 0.15, 0.8], target: [0, 0, 0] },
+      { id: 'plantar_med', label: '足底内侧位', position: [3.65, -0.75, 2.75], target: [0, -0.05, 0.05] },
+      { id: 'plantar_inf', label: '足底仰视', position: [0.35, -3.75, 2.35], target: [0, 0, 0.05] },
+      { id: 'plantar_arch', label: '内侧纵弓', position: [4.35, 0.2, 0.85], target: [0, 0, 0.05] },
     ];
   }
 
@@ -871,6 +1061,47 @@ export class PrpSceneEngine {
 
       const w = this.container.clientWidth || 800;
       const h = this.container.clientHeight || 600;
+
+      if (this.params.modality === 'steroid') {
+        if (this.params.steroidChapter === 'steroid_prep') {
+          this.renderSinglePass(w, h, () =>
+            this.steroidPrepScene.update(this.params.steroidPrepProgress, elapsed)
+          );
+        } else if (this.params.steroidChapter === 'steroid_mechanism') {
+          this.renderSinglePass(w, h, () =>
+            this.steroidMechanismScene.update(
+              this.params.steroidTimelineDay,
+              this.params.steroidLayers,
+              this.params.steroidCompareMode,
+              this.params.steroidViewMode,
+              elapsed
+            )
+          );
+        } else if (this.params.steroidChapter === 'steroid_sites') {
+          if (this.params.steroidSiteViewMode === 'split') {
+            this.renderSplitPass(w, h, (mode) =>
+              this.steroidSitesScene.update(
+                this.params.steroidSiteId,
+                this.params.steroidSiteProgress,
+                this.params.steroidShowNeedle,
+                mode,
+                elapsed
+              )
+            );
+          } else {
+            this.renderSinglePass(w, h, () =>
+              this.steroidSitesScene.update(
+                this.params.steroidSiteId,
+                this.params.steroidSiteProgress,
+                this.params.steroidShowNeedle,
+                this.params.steroidSiteViewMode === 'untreated' ? 'untreated' : 'treated',
+                elapsed
+              )
+            );
+          }
+        }
+        return;
+      }
 
       if (this.params.modality === 'prolotherapy') {
         if (this.params.proloChapter === 'prolo_prep') {

@@ -16,6 +16,14 @@ import {
   evaluateProloMetricsAtDay,
 } from '../data/proloData';
 import {
+  STEROID_CHAPTER_META,
+  STEROID_FORMULA_SPEC,
+  STEROID_MECHANISM_PILLARS,
+  STEROID_PREP_STAGES,
+  STEROID_SITES,
+  evaluateSteroidMetricsAtDay,
+} from '../data/steroidData';
+import {
   CENTRIFUGAL_LAYERS,
   CHAPTER_META,
   INDICATIONS,
@@ -26,13 +34,42 @@ import {
 import { dayToProgress, evaluateEfficacyAtDay, formatDayLabel, progressToDay } from '../model/efficacyModel';
 
 describe('PRP Efficacy Model, Modalities & Clinical Data', () => {
-  it('exposes PRP, HA & Prolotherapy active plus Steroid clinic injection modality port', () => {
+  it('exposes PRP, HA, Steroid & Prolotherapy all as active modalities', () => {
     const ids = TREATMENT_MODALITIES.map((m) => m.id);
     expect(ids).toEqual(['prp', 'ha', 'steroid', 'prolotherapy']);
     expect(TREATMENT_MODALITIES.find((m) => m.id === 'prp')?.status).toBe('active');
     expect(TREATMENT_MODALITIES.find((m) => m.id === 'ha')?.status).toBe('active');
+    expect(TREATMENT_MODALITIES.find((m) => m.id === 'steroid')?.status).toBe('active');
     expect(TREATMENT_MODALITIES.find((m) => m.id === 'prolotherapy')?.status).toBe('active');
-    expect(TREATMENT_MODALITIES.filter((m) => m.status === 'planned')).toHaveLength(1);
+    expect(TREATMENT_MODALITIES.filter((m) => m.status === 'planned')).toHaveLength(0);
+  });
+
+  it('covers Steroid 3 chapters, 1+2+2 mL formula, PTT crystal flare & rehab window, and 6 sites including Morton neuroma', () => {
+    expect(STEROID_CHAPTER_META.map((c) => c.id)).toEqual([
+      'steroid_prep',
+      'steroid_mechanism',
+      'steroid_sites',
+    ]);
+    expect(STEROID_PREP_STAGES).toHaveLength(3);
+    expect(STEROID_MECHANISM_PILLARS).toHaveLength(4);
+    expect(
+      STEROID_FORMULA_SPEC.betamethasoneMl + STEROID_FORMULA_SPEC.lidocaineMl + STEROID_FORMULA_SPEC.salineMl
+    ).toBe(STEROID_FORMULA_SPEC.totalMl);
+    expect(STEROID_SITES.map((s) => s.id)).toEqual([
+      'ptt_tenosynovitis',
+      'de_quervain',
+      'subacromial_bursitis',
+      'knee_synovitis',
+      'morton_neuroma',
+      'trochanteric_bursitis',
+    ]);
+    const day0 = evaluateSteroidMetricsAtDay(0);
+    const day1 = evaluateSteroidMetricsAtDay(1);
+    const day14 = evaluateSteroidMetricsAtDay(14);
+    expect(day1.crystalFlareRisk).toBeGreaterThan(20);
+    expect(day14.rehabWindowActive).toBe(true);
+    expect(day14.painRelief).toBeGreaterThan(75);
+    expect(day14.inflammationLevel).toBeLessThan(day0.inflammationLevel - 45);
   });
 
   it('covers pure hypertonic Prolotherapy 3 chapters, concentration specs, 6 ligament/tendon sites, and day metrics', () => {

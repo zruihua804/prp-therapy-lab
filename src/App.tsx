@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Droplets,
   HelpCircle,
-  Layers,
   Microscope,
   Moon,
   Sun,
@@ -40,6 +39,15 @@ import {
   type ProloLayerId,
   type ProloSiteId,
 } from './data/proloData';
+import {
+  STEROID_CHAPTER_META,
+  STEROID_PREP_STAGES,
+  STEROID_SITES,
+  evaluateSteroidMetricsAtDay,
+  type SteroidChapterId,
+  type SteroidLayerId,
+  type SteroidSiteId,
+} from './data/steroidData';
 import { dayToProgress, evaluateEfficacyAtDay, formatDayLabel, progressToDay } from './model/efficacyModel';
 import {
   PrpSceneEngine,
@@ -59,6 +67,9 @@ import { HaIndicationsPanel } from './components/panels/HaIndicationsPanel';
 import { ProloPrepPanel } from './components/panels/ProloPrepPanel';
 import { ProloMechanismPanel } from './components/panels/ProloMechanismPanel';
 import { ProloSitesPanel } from './components/panels/ProloSitesPanel';
+import { SteroidPrepPanel } from './components/panels/SteroidPrepPanel';
+import { SteroidMechanismPanel } from './components/panels/SteroidMechanismPanel';
+import { SteroidSitesPanel } from './components/panels/SteroidSitesPanel';
 import { FaqEvidenceModal } from './components/FaqEvidenceModal';
 
 export const App: React.FC = () => {
@@ -136,6 +147,26 @@ export const App: React.FC = () => {
   const [proloShowNeedle, setProloShowNeedle] = useState(true);
   const [proloSiteViewMode, setProloSiteViewMode] = useState<IndicationViewMode>('split');
 
+  // Steroid States (类固醇 / 复方倍他米松)
+  const [steroidChapter, setSteroidChapter] = useState<SteroidChapterId>('steroid_prep');
+  const [steroidPrepProgress, setSteroidPrepProgress] = useState(0.18);
+  const [steroidTimelineDay, setSteroidTimelineDay] = useState(14);
+  const [steroidLayers, setSteroidLayers] = useState<Record<SteroidLayerId, boolean>>({
+    crystals: true,
+    cytokineBlock: true,
+    effusionClear: true,
+    rehabWindow: true,
+  });
+  const [steroidCompareMode, setSteroidCompareMode] = useState<'steroid' | 'untreated'>('steroid');
+  const [steroidViewMode, setSteroidViewMode] = useState<MechViewMode>('macro');
+  const [steroidCurveIndicationId, setSteroidCurveIndicationId] = useState<IndicationId>('tendon');
+  const [steroidSiteId, setSteroidSiteId] = useState<SteroidSiteId>('ptt_tenosynovitis');
+  const steroidSiteRef = useRef<SteroidSiteId>('ptt_tenosynovitis');
+  steroidSiteRef.current = steroidSiteId;
+  const [steroidSiteProgress, setSteroidSiteProgress] = useState(0.65);
+  const [steroidShowNeedle, setSteroidShowNeedle] = useState(true);
+  const [steroidSiteViewMode, setSteroidSiteViewMode] = useState<IndicationViewMode>('split');
+
   const [activePresetId, setActivePresetId] = useState('overview');
 
   const timelineSnap = useMemo(
@@ -144,6 +175,7 @@ export const App: React.FC = () => {
   );
   const haMetricsSnap = useMemo(() => evaluateHaMetricsAtDay(haTimelineDay), [haTimelineDay]);
   const proloMetricsSnap = useMemo(() => evaluateProloMetricsAtDay(proloTimelineDay), [proloTimelineDay]);
+  const steroidMetricsSnap = useMemo(() => evaluateSteroidMetricsAtDay(steroidTimelineDay), [steroidTimelineDay]);
 
   const handleChangeMechViewMode = (nextMode: MechViewMode) => {
     setMechViewMode(nextMode);
@@ -163,6 +195,13 @@ export const App: React.FC = () => {
     setProloViewMode(nextMode);
     setInspectId(null);
     const presets = engineRef.current?.getProloCameraPresets('prolo_mechanism', proloSiteId, nextMode);
+    if (presets && presets[0]) setActivePresetId(presets[0].id);
+  };
+
+  const handleChangeSteroidViewMode = (nextMode: MechViewMode) => {
+    setSteroidViewMode(nextMode);
+    setInspectId(null);
+    const presets = engineRef.current?.getSteroidCameraPresets('steroid_mechanism', steroidSiteId, nextMode);
     if (presets && presets[0]) setActivePresetId(presets[0].id);
   };
 
@@ -215,6 +254,16 @@ export const App: React.FC = () => {
         proloSiteProgress,
         proloShowNeedle,
         proloSiteViewMode,
+        steroidChapter,
+        steroidPrepProgress,
+        steroidTimelineDay,
+        steroidLayers,
+        steroidCompareMode,
+        steroidViewMode,
+        steroidSiteId,
+        steroidSiteProgress,
+        steroidShowNeedle,
+        steroidSiteViewMode,
       },
       (hitId) => setInspectId(hitId),
       (side) => {
@@ -224,6 +273,10 @@ export const App: React.FC = () => {
           );
         } else if (modalityRef.current === 'prolotherapy') {
           setProloSiteViewMode((prev) =>
+            prev === 'split' ? (side === 'left' ? 'treated' : 'untreated') : 'split'
+          );
+        } else if (modalityRef.current === 'steroid') {
+          setSteroidSiteViewMode((prev) =>
             prev === 'split' ? (side === 'left' ? 'treated' : 'untreated') : 'split'
           );
         } else {
@@ -250,6 +303,16 @@ export const App: React.FC = () => {
         const presets = engineRef.current?.getProloCameraPresets(
           'prolo_mechanism',
           proloSiteRef.current,
+          nextMode
+        );
+        if (presets && presets[0]) setActivePresetId(presets[0].id);
+      },
+      (nextMode) => {
+        setSteroidViewMode(nextMode);
+        setInspectId(null);
+        const presets = engineRef.current?.getSteroidCameraPresets(
+          'steroid_mechanism',
+          steroidSiteRef.current,
           nextMode
         );
         if (presets && presets[0]) setActivePresetId(presets[0].id);
@@ -302,6 +365,16 @@ export const App: React.FC = () => {
       proloSiteProgress,
       proloShowNeedle,
       proloSiteViewMode,
+      steroidChapter,
+      steroidPrepProgress,
+      steroidTimelineDay,
+      steroidLayers,
+      steroidCompareMode,
+      steroidViewMode,
+      steroidSiteId,
+      steroidSiteProgress,
+      steroidShowNeedle,
+      steroidSiteViewMode,
     });
   }, [
     modality,
@@ -341,6 +414,16 @@ export const App: React.FC = () => {
     proloSiteProgress,
     proloShowNeedle,
     proloSiteViewMode,
+    steroidChapter,
+    steroidPrepProgress,
+    steroidTimelineDay,
+    steroidLayers,
+    steroidCompareMode,
+    steroidViewMode,
+    steroidSiteId,
+    steroidSiteProgress,
+    steroidShowNeedle,
+    steroidSiteViewMode,
   ]);
 
   useEffect(() => {
@@ -348,18 +431,21 @@ export const App: React.FC = () => {
     const inHaMicro = modality === 'ha' && haChapter === 'ha_mechanism' && haViewMode === 'micro';
     const inProloMicro =
       modality === 'prolotherapy' && proloChapter === 'prolo_mechanism' && proloViewMode === 'micro';
-    if (!inPrpMicro && !inHaMicro && !inProloMicro) return;
+    const inSteroidMicro =
+      modality === 'steroid' && steroidChapter === 'steroid_mechanism' && steroidViewMode === 'micro';
+    if (!inPrpMicro && !inHaMicro && !inProloMicro && !inSteroidMicro) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (inPrpMicro) handleChangeMechViewMode('macro');
         if (inHaMicro) handleChangeHaViewMode('macro');
         if (inProloMicro) handleChangeProloViewMode('macro');
+        if (inSteroidMicro) handleChangeSteroidViewMode('macro');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modality, chapter, mechViewMode, haChapter, haViewMode, proloChapter, proloViewMode]);
+  }, [modality, chapter, mechViewMode, haChapter, haViewMode, proloChapter, proloViewMode, steroidChapter, steroidViewMode]);
 
   useEffect(() => {
     if (!playing) return;
@@ -400,10 +486,22 @@ export const App: React.FC = () => {
         } else if (proloChapter === 'prolo_sites') {
           setProloSiteProgress((prev) => (prev >= 0.995 ? 0.05 : prev + 0.0045));
         }
+      } else if (modality === 'steroid') {
+        if (steroidChapter === 'steroid_prep') {
+          setSteroidPrepProgress((prev) => (prev >= 0.995 ? 0.02 : prev + 0.0045));
+        } else if (steroidChapter === 'steroid_mechanism') {
+          setSteroidTimelineDay((prev) => {
+            const p = dayToProgress(prev);
+            const nextP = p >= 0.995 ? 0.0 : p + 0.0035;
+            return progressToDay(nextP);
+          });
+        } else if (steroidChapter === 'steroid_sites') {
+          setSteroidSiteProgress((prev) => (prev >= 0.995 ? 0.05 : prev + 0.0045));
+        }
       }
     }, 50);
     return () => window.clearInterval(timer);
-  }, [playing, chapter, haChapter, proloChapter, modality]);
+  }, [playing, chapter, haChapter, proloChapter, steroidChapter, modality]);
 
   const cameraPresets = useMemo<CameraPreset[]>(() => {
     if (!engineRef.current) {
@@ -415,8 +513,25 @@ export const App: React.FC = () => {
     if (modality === 'prolotherapy') {
       return engineRef.current.getProloCameraPresets(proloChapter, proloSiteId, proloViewMode);
     }
+    if (modality === 'steroid') {
+      return engineRef.current.getSteroidCameraPresets(steroidChapter, steroidSiteId, steroidViewMode);
+    }
     return engineRef.current.getCameraPresets(chapter, indicationId, mechViewMode);
-  }, [modality, chapter, indicationId, mechViewMode, haChapter, haIndicationId, haViewMode, proloChapter, proloSiteId, proloViewMode]);
+  }, [
+    modality,
+    chapter,
+    indicationId,
+    mechViewMode,
+    haChapter,
+    haIndicationId,
+    haViewMode,
+    proloChapter,
+    proloSiteId,
+    proloViewMode,
+    steroidChapter,
+    steroidSiteId,
+    steroidViewMode,
+  ]);
 
   const handleSelectModality = (nextMod: TreatmentModalityId) => {
     setModality(nextMod);
@@ -426,6 +541,9 @@ export const App: React.FC = () => {
       if (presets && presets[0]) setActivePresetId(presets[0].id);
     } else if (nextMod === 'prolotherapy') {
       const presets = engineRef.current?.getProloCameraPresets(proloChapter, proloSiteId, proloViewMode);
+      if (presets && presets[0]) setActivePresetId(presets[0].id);
+    } else if (nextMod === 'steroid') {
+      const presets = engineRef.current?.getSteroidCameraPresets(steroidChapter, steroidSiteId, steroidViewMode);
       if (presets && presets[0]) setActivePresetId(presets[0].id);
     } else if (nextMod === 'prp') {
       const presets = engineRef.current?.getCameraPresets(chapter, indicationId, mechViewMode);
@@ -481,7 +599,40 @@ export const App: React.FC = () => {
     if (presets && presets[0]) setActivePresetId(presets[0].id);
   };
 
+  const handleSelectSteroidChapter = (nextChapter: SteroidChapterId) => {
+    setSteroidChapter(nextChapter);
+    setInspectId(null);
+    if (nextChapter !== 'steroid_mechanism') setSteroidViewMode('macro');
+    const targetMode = nextChapter === 'steroid_mechanism' ? steroidViewMode : 'macro';
+    const presets = engineRef.current?.getSteroidCameraPresets(nextChapter, steroidSiteId, targetMode);
+    if (presets && presets[0]) setActivePresetId(presets[0].id);
+  };
+
+  const handleSelectSteroidSite = (nextId: SteroidSiteId) => {
+    setSteroidSiteId(nextId);
+    setInspectId(null);
+    const presets = engineRef.current?.getSteroidCameraPresets('steroid_sites', nextId);
+    if (presets && presets[0]) setActivePresetId(presets[0].id);
+  };
+
   const captionTitle = useMemo(() => {
+    if (modality === 'steroid') {
+      if (steroidChapter === 'steroid_prep') {
+        const st =
+          STEROID_PREP_STAGES.find((s) => steroidPrepProgress >= s.tStart && steroidPrepProgress <= s.tEnd) ||
+          STEROID_PREP_STAGES[STEROID_PREP_STAGES.length - 1];
+        return `类固醇 (1+2+2 mL) · 第 ${st.stepNumber} 步 · ${st.title}`;
+      }
+      if (steroidChapter === 'steroid_mechanism') {
+        if (steroidCompareMode === 'untreated') {
+          return `${steroidViewMode === 'micro' ? '微观腱鞘渗出' : '胫后肌腱腱鞘'} · 未干预红肿渗出对照 · ${formatDayLabel(steroidTimelineDay)}`;
+        }
+        return `${steroidViewMode === 'micro' ? '微观腱鞘消炎与无痛滑动' : '足踝胫后肌腱腱鞘炎消炎'} · ${formatDayLabel(steroidTimelineDay)} · ${steroidMetricsSnap.phaseTitle}`;
+      }
+      const site = STEROID_SITES.find((s) => s.id === steroidSiteId) || STEROID_SITES[0];
+      return site.name;
+    }
+
     if (modality === 'prolotherapy') {
       if (proloChapter === 'prolo_prep') {
         const st =
@@ -541,6 +692,13 @@ export const App: React.FC = () => {
     proloTimelineDay,
     proloSiteId,
     proloMetricsSnap,
+    steroidChapter,
+    steroidPrepProgress,
+    steroidCompareMode,
+    steroidViewMode,
+    steroidTimelineDay,
+    steroidSiteId,
+    steroidMetricsSnap,
     haChapter,
     haPrepProgress,
     haCompareMode,
@@ -570,33 +728,43 @@ export const App: React.FC = () => {
   const nextProloChapter =
     proloChapterIdx < PROLO_CHAPTER_META.length - 1 ? PROLO_CHAPTER_META[proloChapterIdx + 1] : null;
 
-  const activeModalityMeta = TREATMENT_MODALITIES.find((m) => m.id === modality) || TREATMENT_MODALITIES[0];
+  const steroidChapterIdx = STEROID_CHAPTER_META.findIndex((c) => c.id === steroidChapter);
+  const prevSteroidChapter = steroidChapterIdx > 0 ? STEROID_CHAPTER_META[steroidChapterIdx - 1] : null;
+  const nextSteroidChapter =
+    steroidChapterIdx < STEROID_CHAPTER_META.length - 1 ? STEROID_CHAPTER_META[steroidChapterIdx + 1] : null;
 
   const showPrpUsMonitor = modality === 'prp' && chapter === 'preparation' && prepProgress >= 0.74;
   const showHaUsMonitor = modality === 'ha' && haChapter === 'ha_procedure' && haPrepProgress >= 0.36;
   const showProloUsMonitor =
     modality === 'prolotherapy' && proloChapter === 'prolo_prep' && proloPrepProgress >= 0.34;
+  const showSteroidUsMonitor =
+    modality === 'steroid' && steroidChapter === 'steroid_prep' && steroidPrepProgress >= 0.34;
 
   const showPrpMechOverlay = modality === 'prp' && chapter === 'mechanism';
   const showHaMechOverlay = modality === 'ha' && haChapter === 'ha_mechanism';
   const showProloMechOverlay = modality === 'prolotherapy' && proloChapter === 'prolo_mechanism';
+  const showSteroidMechOverlay = modality === 'steroid' && steroidChapter === 'steroid_mechanism';
 
   const showSplitOverlay =
     (modality === 'prp' && chapter === 'indications' && indicationViewMode === 'split') ||
     (modality === 'ha' && haChapter === 'ha_indications' && haIndicationViewMode === 'split') ||
-    (modality === 'prolotherapy' && proloChapter === 'prolo_sites' && proloSiteViewMode === 'split');
+    (modality === 'prolotherapy' && proloChapter === 'prolo_sites' && proloSiteViewMode === 'split') ||
+    (modality === 'steroid' && steroidChapter === 'steroid_sites' && steroidSiteViewMode === 'split');
 
   const activeSplitViewMode =
     modality === 'ha'
       ? haIndicationViewMode
       : modality === 'prolotherapy'
       ? proloSiteViewMode
+      : modality === 'steroid'
+      ? steroidSiteViewMode
       : indicationViewMode;
 
   const showSoloOverlay =
     ((modality === 'prp' && chapter === 'indications') ||
       (modality === 'ha' && haChapter === 'ha_indications') ||
-      (modality === 'prolotherapy' && proloChapter === 'prolo_sites')) &&
+      (modality === 'prolotherapy' && proloChapter === 'prolo_sites') ||
+      (modality === 'steroid' && steroidChapter === 'steroid_sites')) &&
     activeSplitViewMode !== 'split';
 
   return (
@@ -611,7 +779,7 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* Modality Extension Ports (PRP, HA & Prolotherapy active; Steroid planned) */}
+        {/* Modality Extension Ports (PRP, HA, Steroid & Prolotherapy all active) */}
         <div className="modality-bar" aria-label="注射方式选择">
           {TREATMENT_MODALITIES.map((m) => (
             <button
@@ -626,6 +794,21 @@ export const App: React.FC = () => {
             </button>
           ))}
         </div>
+
+        {modality === 'steroid' && (
+          <nav className="chapter-stepper" aria-label="类固醇讲解章节">
+            {STEROID_CHAPTER_META.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`step-pill ${steroidChapter === c.id ? 'active' : ''}`}
+                onClick={() => handleSelectSteroidChapter(c.id)}
+              >
+                {c.shortTitle}
+              </button>
+            ))}
+          </nav>
+        )}
 
         {modality === 'prp' && (
           <nav className="chapter-stepper" aria-label="PRP 讲解章节">
@@ -711,6 +894,8 @@ export const App: React.FC = () => {
                 engineRef.current?.applyDefaultHaCamera(haChapter, haIndicationId, haViewMode);
               } else if (modality === 'prolotherapy') {
                 engineRef.current?.applyDefaultProloCamera(proloChapter, proloSiteId, proloViewMode);
+              } else if (modality === 'steroid') {
+                engineRef.current?.applyDefaultSteroidCamera(steroidChapter, steroidSiteId, steroidViewMode);
               } else {
                 engineRef.current?.applyDefaultCamera(chapter, indicationId, mechViewMode);
               }
@@ -732,6 +917,10 @@ export const App: React.FC = () => {
                 ? proloViewMode === 'micro'
                   ? '左键旋转 · 双击返回外踝关节 · 点击细胞或纤维查看标注'
                   : '左键旋转 · 双击外踝韧带放大微观止点 · 点击查看标注'
+                : showSteroidMechOverlay
+                ? steroidViewMode === 'micro'
+                  ? '左键旋转 · 双击返回足踝内侧 · 点击微晶或腱鞘查看标注'
+                  : '左键旋转 · 双击胫后肌腱鞘放大微观消炎 · 点击查看标注'
                 : undefined
             }
             extraRightAction={
@@ -762,6 +951,15 @@ export const App: React.FC = () => {
                   <Microscope size={14} />
                   {proloViewMode === 'micro' ? '返回外踝全景' : '微观止点放大'}
                 </button>
+              ) : showSteroidMechOverlay ? (
+                <button
+                  type="button"
+                  className={`btn-pill ${steroidViewMode === 'micro' ? 'active' : ''}`}
+                  onClick={() => handleChangeSteroidViewMode(steroidViewMode === 'micro' ? 'macro' : 'micro')}
+                >
+                  <Microscope size={14} />
+                  {steroidViewMode === 'micro' ? '返回足踝全景' : '微观腱鞘放大'}
+                </button>
               ) : undefined
             }
           />
@@ -772,10 +970,20 @@ export const App: React.FC = () => {
                 ? haPrepProgress
                 : modality === 'prolotherapy'
                 ? proloPrepProgress
+                : modality === 'steroid'
+                ? steroidPrepProgress
                 : prepProgress
             }
-            visible={showPrpUsMonitor || showHaUsMonitor || showProloUsMonitor}
-            mode={modality === 'ha' ? 'ha' : modality === 'prolotherapy' ? 'prolo' : 'prp'}
+            visible={showPrpUsMonitor || showHaUsMonitor || showProloUsMonitor || showSteroidUsMonitor}
+            mode={
+              modality === 'ha'
+                ? 'ha'
+                : modality === 'prolotherapy'
+                ? 'prolo'
+                : modality === 'steroid'
+                ? 'steroid'
+                : 'prp'
+            }
           />
           <InspectCard inspectId={inspectId} onClose={() => setInspectId(null)} />
 
@@ -815,6 +1023,18 @@ export const App: React.FC = () => {
             </button>
           )}
 
+          {showSteroidMechOverlay && (
+            <button
+              type="button"
+              className={`mech-mode-badge ${steroidViewMode === 'micro' ? 'micro' : ''}`}
+              onClick={() => handleChangeSteroidViewMode(steroidViewMode === 'micro' ? 'macro' : 'micro')}
+            >
+              {steroidViewMode === 'micro'
+                ? '微观腱鞘 · 双击或点此返回足踝'
+                : '双击胫后肌腱鞘 · 放大微观消炎'}
+            </button>
+          )}
+
           {showSplitOverlay && (
             <>
               <div className="split-divider" />
@@ -823,6 +1043,8 @@ export const App: React.FC = () => {
                   ? '玻璃酸钠干预 · 双击放大'
                   : modality === 'prolotherapy'
                   ? '高渗葡萄糖干预 · 双击放大'
+                  : modality === 'steroid'
+                  ? '倍他米松消炎干预 · 双击放大'
                   : 'PRP 靶向干预 · 双击放大'}
               </div>
               <div className="split-badge-right">未干预 · 双击放大</div>
@@ -837,6 +1059,7 @@ export const App: React.FC = () => {
               onClick={() => {
                 if (modality === 'ha') setHaIndicationViewMode('split');
                 else if (modality === 'prolotherapy') setProloSiteViewMode('split');
+                else if (modality === 'steroid') setSteroidSiteViewMode('split');
                 else setIndicationViewMode('split');
               }}
             >
@@ -845,6 +1068,8 @@ export const App: React.FC = () => {
                   ? '玻璃酸钠干预（双击画面或点此返回双屏）'
                   : modality === 'prolotherapy'
                   ? '高渗葡萄糖干预（双击画面或点此返回双屏）'
+                  : modality === 'steroid'
+                  ? '倍他米松消炎干预（双击画面或点此返回双屏）'
                   : 'PRP 靶向干预（双击画面或点此返回双屏）'
                 : '未干预 · 自然转归（双击画面或点此返回双屏）'}
             </button>
@@ -854,30 +1079,56 @@ export const App: React.FC = () => {
         <aside className="side-panel">
           <div className="panel-scroll">
             {modality === 'steroid' ? (
-              <div className="card card-highlight">
-                <div className="section-header">
-                  <div className="section-title">
-                    <Layers size={15} style={{ color: 'var(--accent)' }} />
-                    <span>{activeModalityMeta.fullName}</span>
-                  </div>
-                  <span className="badge">{activeModalityMeta.scopeTag}</span>
-                </div>
-                <div className="body-copy" style={{ fontSize: 12.5 }}>
-                  {activeModalityMeta.briefNote}
-                </div>
-                <div className="muted-copy" style={{ fontSize: 11.8 }}>
-                  <strong>主要定位：</strong>
-                  {activeModalityMeta.primaryRole}
-                </div>
-                <button
-                  type="button"
-                  className="btn-pill active"
-                  style={{ alignSelf: 'flex-start', marginTop: 4 }}
-                  onClick={() => handleSelectModality('prp')}
-                >
-                  返回 PRP 3D 交互演示
-                </button>
-              </div>
+              <>
+                {steroidChapter === 'steroid_prep' && (
+                  <SteroidPrepPanel
+                    prepProgress={steroidPrepProgress}
+                    onChangeProgress={(p) => {
+                      setPlaying(false);
+                      setSteroidPrepProgress(p);
+                    }}
+                  />
+                )}
+
+                {steroidChapter === 'steroid_mechanism' && (
+                  <SteroidMechanismPanel
+                    selectedDay={steroidTimelineDay}
+                    onSelectDay={(d) => {
+                      setPlaying(false);
+                      setSteroidTimelineDay(d);
+                    }}
+                    curveIndicationId={steroidCurveIndicationId}
+                    onSelectCurveIndication={setSteroidCurveIndicationId}
+                    viewMode={steroidViewMode}
+                    onChangeViewMode={handleChangeSteroidViewMode}
+                    layers={steroidLayers}
+                    onToggleLayer={(id) =>
+                      setSteroidLayers((prev) => ({
+                        ...prev,
+                        [id]: !prev[id],
+                      }))
+                    }
+                    compareMode={steroidCompareMode}
+                    onChangeCompareMode={setSteroidCompareMode}
+                  />
+                )}
+
+                {steroidChapter === 'steroid_sites' && (
+                  <SteroidSitesPanel
+                    siteId={steroidSiteId}
+                    onSelectSite={handleSelectSteroidSite}
+                    progress={steroidSiteProgress}
+                    onChangeProgress={(p) => {
+                      setPlaying(false);
+                      setSteroidSiteProgress(p);
+                    }}
+                    showNeedleGuide={steroidShowNeedle}
+                    onToggleNeedleGuide={() => setSteroidShowNeedle((v) => !v)}
+                    viewMode={steroidSiteViewMode}
+                    onChangeViewMode={setSteroidSiteViewMode}
+                  />
+                )}
+              </>
             ) : modality === 'prolotherapy' ? (
               <>
                 {proloChapter === 'prolo_prep' && (
@@ -1117,6 +1368,36 @@ export const App: React.FC = () => {
                 onClick={() => nextProloChapter && handleSelectProloChapter(nextProloChapter.id)}
               >
                 {nextProloChapter ? nextProloChapter.shortTitle : '完成'}
+                <ChevronRight size={14} />
+              </button>
+            </footer>
+          )}
+
+          {modality === 'steroid' && (
+            <footer className="panel-footer">
+              <button
+                type="button"
+                className="btn-pill"
+                disabled={!prevSteroidChapter}
+                style={{ opacity: prevSteroidChapter ? 1 : 0.45 }}
+                onClick={() => prevSteroidChapter && handleSelectSteroidChapter(prevSteroidChapter.id)}
+              >
+                <ChevronLeft size={14} />
+                {prevSteroidChapter ? prevSteroidChapter.shortTitle : '首页'}
+              </button>
+
+              <span style={{ fontSize: 11.2, color: 'var(--text-muted)' }}>
+                {steroidChapterIdx + 1} / {STEROID_CHAPTER_META.length}
+              </span>
+
+              <button
+                type="button"
+                className="btn-pill active"
+                disabled={!nextSteroidChapter}
+                style={{ opacity: nextSteroidChapter ? 1 : 0.45 }}
+                onClick={() => nextSteroidChapter && handleSelectSteroidChapter(nextSteroidChapter.id)}
+              >
+                {nextSteroidChapter ? nextSteroidChapter.shortTitle : '完成'}
                 <ChevronRight size={14} />
               </button>
             </footer>

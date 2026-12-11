@@ -89,8 +89,8 @@ export class ProloMechanismScene {
 
   private buildMacroAnkleAtfl(): void {
     const lm = PRP_ANATOMY_LANDMARKS.ankle;
-    this.ankleRoot.scale.setScalar(21.0);
-    this.anatomyGroup.position.set(-lm.center[0], -lm.center[1], -lm.center[2]);
+    this.ankleRoot.scale.setScalar(16.0);
+    this.anatomyGroup.position.set(-lm.center[0], -lm.center[1] + 0.005, -(lm.center[2] + 0.032));
     this.anatomyGroup.add(this.mobileFootGroup);
     this.ankleRoot.add(this.anatomyGroup);
     this.macroGroup.add(this.ankleRoot);
@@ -280,7 +280,7 @@ export class ProloMechanismScene {
             c.castShadow = true;
             c.receiveShadow = true;
             this.anatomyGroup.add(c);
-          } else if (m.name === 'talus_r' || m.name === 'calcaneus_r') {
+          } else if (m.name === 'talus_r' || m.name === 'calcaneus_r' || m.name === 'foot_distal_r') {
             const c = m.clone();
             c.material = boneMat;
             c.castShadow = true;
