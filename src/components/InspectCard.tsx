@@ -1,5 +1,6 @@
 import React from 'react';
 import { Info, X } from 'lucide-react';
+import { HA_INSPECT_LIBRARY } from '../data/haData';
 import { INSPECT_LIBRARY } from '../data/prpData';
 
 interface InspectCardProps {
@@ -9,7 +10,7 @@ interface InspectCardProps {
 
 export const InspectCard: React.FC<InspectCardProps> = ({ inspectId, onClose }) => {
   if (!inspectId) return null;
-  const item = INSPECT_LIBRARY[inspectId];
+  const item = INSPECT_LIBRARY[inspectId] || HA_INSPECT_LIBRARY[inspectId];
   if (!item) return null;
 
   return (

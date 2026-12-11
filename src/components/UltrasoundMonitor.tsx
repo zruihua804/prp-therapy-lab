@@ -4,6 +4,7 @@ import { Radio } from 'lucide-react';
 interface UltrasoundMonitorProps {
   prepProgress: number;
   visible: boolean;
+  mode?: 'prp' | 'ha';
 }
 
 function clamp01(v: number): number {
@@ -15,7 +16,11 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({ prepProgress, visible }) => {
+export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({
+  prepProgress,
+  visible,
+  mode = 'prp',
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -72,17 +77,28 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({ prepProgre
       ctx.stroke();
     }
 
-    // 5. Hypoechoic Partial Intrasubstance Tear Pocket (dark cleft inside tendon)
+    // 5. Target space: PRP targets intrasubstance tendon cleft; HA targets gliding bursa / paratenon plane ABOVE tendon
+    const isHa = mode === 'ha';
     const lesionX = W * 0.52;
-    const lesionY = (tendonTop + tendonBot) * 0.5;
-    const delivery = smoothstep(0.85, 0.99, prepProgress);
+    const lesionY = isHa ? tendonTop - 8 : (tendonTop + tendonBot) * 0.5;
+    const delivery = isHa ? smoothstep(0.68, 0.96, prepProgress) : smoothstep(0.85, 0.99, prepProgress);
 
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(lesionX, lesionY, 34, 14, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(3, 7, 14, 0.88)';
+    ctx.ellipse(
+      lesionX,
+      lesionY,
+      isHa ? 44 + delivery * 18 : 34,
+      isHa ? 6 + delivery * 9 : 14,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fillStyle = isHa
+      ? `rgba(139, 92, 246, ${0.32 + delivery * 0.45})`
+      : 'rgba(3, 7, 14, 0.88)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.strokeStyle = isHa ? 'rgba(167, 139, 250, 0.65)' : 'rgba(148, 163, 184, 0.35)';
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.restore();
@@ -124,7 +140,7 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({ prepProgre
     ctx.stroke();
 
     // 8. Real-time Hyperechoic In-Plane Needle Shaft & Tip
-    const advance = smoothstep(0.76, 0.9, prepProgress);
+    const advance = isHa ? smoothstep(0.36, 0.66, prepProgress) : smoothstep(0.76, 0.9, prepProgress);
     const startX = 12;
     const startY = 14;
     const tipX = startX + (lesionX - startX) * advance;
@@ -138,19 +154,21 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({ prepProgre
     ctx.stroke();
 
     // Bright bevel tip reflection
-    ctx.fillStyle = '#fde047';
+    ctx.fillStyle = isHa ? '#c4b5fd' : '#fde047';
     ctx.beginPath();
     ctx.arc(tipX, tipY, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // 9. Echogenic PRP Micro-bubbles expanding inside the partial tear
+    // 9. Echogenic injectate spreading
     if (delivery > 0.04) {
       for (let i = 0; i < 16; i++) {
         const ang = i * 2.1;
-        const rad = delivery * (4 + (i % 5) * 4.5);
-        const bx = lesionX + Math.cos(ang) * rad * 1.4;
-        const by = lesionY + Math.sin(ang) * rad * 0.55;
-        ctx.fillStyle = `rgba(253, 224, 71, ${0.4 + delivery * 0.5})`;
+        const rad = delivery * (4 + (i % 5) * (isHa ? 6.2 : 4.5));
+        const bx = lesionX + Math.cos(ang) * rad * (isHa ? 1.85 : 1.4);
+        const by = lesionY + Math.sin(ang) * rad * (isHa ? 0.38 : 0.55);
+        ctx.fillStyle = isHa
+          ? `rgba(196, 181, 253, ${0.42 + delivery * 0.48})`
+          : `rgba(253, 224, 71, ${0.4 + delivery * 0.5})`;
         ctx.beginPath();
         ctx.arc(bx, by, 1.8, 0, Math.PI * 2);
         ctx.fill();
@@ -165,7 +183,7 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({ prepProgre
       ctx.fillRect(W - 6, y, 5, 1);
       ctx.fillText(`${cm}cm`, W - 26, y + 3);
     });
-  }, [prepProgress, visible]);
+  }, [prepProgress, visible, mode]);
 
   if (!visible) return null;
 
@@ -174,9 +192,11 @@ export const UltrasoundMonitor: React.FC<UltrasoundMonitorProps> = ({ prepProgre
       <div className="us-monitor-head">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
           <Radio size={12} style={{ color: '#38bdf8' }} />
-          <strong>B 超实时切面</strong>
+          <strong>{mode === 'ha' ? 'B 超滑动间隙切面' : 'B 超实时切面'}</strong>
         </span>
-        <span style={{ fontSize: 10, color: '#94a3b8' }}>平面内进针 · 避让血管神经</span>
+        <span style={{ fontSize: 10, color: '#94a3b8' }}>
+          {mode === 'ha' ? '腱外/滑囊隙水分离 · 避血管神经' : '平面内进针 · 避让血管神经'}
+        </span>
       </div>
       <canvas ref={canvasRef} width={272} height={152} style={{ display: 'block', width: '100%', height: 'auto' }} />
     </div>

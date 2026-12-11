@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import type { TreatmentModalityId } from '../data/modalities';
 import type { ChapterId, IndicationId, MechanismLayerId, PrpFormulation } from '../data/prpData';
+import type { HaChapterId, HaFormulation, HaIndicationId, HaLayerId } from '../data/haData';
 import type { HealingPhaseId } from '../model/efficacyModel';
 import { PreparationScene } from './scenes/PreparationScene';
 import { MechanismScene } from './scenes/MechanismScene';
 import { IndicationsScene } from './scenes/IndicationsScene';
+import { HaProcedureScene } from './scenes/HaProcedureScene';
+import { HaMechanismScene } from './scenes/HaMechanismScene';
+import { HaIndicationsScene } from './scenes/HaIndicationsScene';
 
 export interface CameraPreset {
   id: string;
@@ -18,6 +23,7 @@ export type IndicationViewMode = 'split' | 'treated' | 'untreated';
 export type MechViewMode = 'macro' | 'micro';
 
 export interface EngineSceneParams {
+  modality: TreatmentModalityId;
   chapter: ChapterId;
   prepProgress: number;
   formulation: PrpFormulation;
@@ -31,6 +37,18 @@ export interface EngineSceneParams {
   timelineDay: number;
   timelinePhase: HealingPhaseId;
   playing: boolean;
+  // Hyaluronic Acid (玻璃酸钠)
+  haChapter: HaChapterId;
+  haPrepProgress: number;
+  haFormulation: HaFormulation;
+  haViewMode: MechViewMode;
+  haLayers: Record<HaLayerId, boolean>;
+  haCompareMode: 'ha' | 'untreated';
+  haIndicationId: HaIndicationId;
+  haIndicationRepair: number;
+  haShowNeedle: boolean;
+  haIndicationViewMode: IndicationViewMode;
+  haTimelineDay: number;
 }
 
 export class PrpSceneEngine {
@@ -47,12 +65,17 @@ export class PrpSceneEngine {
   private mechScene: MechanismScene;
   private indicationsScene: IndicationsScene;
 
+  private haProcedureScene: HaProcedureScene;
+  private haMechanismScene: HaMechanismScene;
+  private haIndicationsScene: HaIndicationsScene;
+
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private pointerDownPos = { x: 0, y: 0 };
   private onInspectCallback?: (inspectId: string | null) => void;
   private onDoubleClickPaneCallback?: (side: 'left' | 'right') => void;
   private onToggleMechViewModeCallback?: (nextMode: MechViewMode) => void;
+  private onToggleHaViewModeCallback?: (nextMode: MechViewMode) => void;
 
   private rafId: number | null = null;
   private clock = new THREE.Clock();
@@ -60,7 +83,6 @@ export class PrpSceneEngine {
 
   private camGoalPos: THREE.Vector3 | null = null;
   private camGoalTarget: THREE.Vector3 | null = null;
-  private currentChapter: ChapterId = 'preparation';
   private params: EngineSceneParams;
 
   constructor(
@@ -68,13 +90,15 @@ export class PrpSceneEngine {
     initialParams: EngineSceneParams,
     onInspect?: (inspectId: string | null) => void,
     onDoubleClickPane?: (side: 'left' | 'right') => void,
-    onToggleMechViewMode?: (nextMode: MechViewMode) => void
+    onToggleMechViewMode?: (nextMode: MechViewMode) => void,
+    onToggleHaViewMode?: (nextMode: MechViewMode) => void
   ) {
     this.container = container;
     this.params = { ...initialParams };
     this.onInspectCallback = onInspect;
     this.onDoubleClickPaneCallback = onDoubleClickPane;
     this.onToggleMechViewModeCallback = onToggleMechViewMode;
+    this.onToggleHaViewModeCallback = onToggleHaViewMode;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -102,7 +126,7 @@ export class PrpSceneEngine {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
-    this.controls.minDistance = 2.6;
+    this.controls.minDistance = 2.4;
     this.controls.maxDistance = 14;
     this.controls.maxPolarAngle = Math.PI * 0.88;
 
@@ -113,9 +137,16 @@ export class PrpSceneEngine {
     this.mechScene = new MechanismScene();
     this.indicationsScene = new IndicationsScene();
 
+    this.haProcedureScene = new HaProcedureScene();
+    this.haMechanismScene = new HaMechanismScene();
+    this.haIndicationsScene = new HaIndicationsScene();
+
     this.rootGroup.add(this.prepScene.group);
     this.rootGroup.add(this.mechScene.group);
     this.rootGroup.add(this.indicationsScene.group);
+    this.rootGroup.add(this.haProcedureScene.group);
+    this.rootGroup.add(this.haMechanismScene.group);
+    this.rootGroup.add(this.haIndicationsScene.group);
 
     this.syncVisibility();
     this.applyDefaultCamera(initialParams.chapter, initialParams.indicationId, initialParams.mechViewMode);
@@ -161,13 +192,19 @@ export class PrpSceneEngine {
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
-    if (this.currentChapter === 'indications' && this.onDoubleClickPaneCallback) {
+    // Split-screen double-click maximize/restore (PRP Chapter 3 or HA Chapter 3)
+    const inSplitChapter =
+      (this.params.modality === 'prp' && this.params.chapter === 'indications') ||
+      (this.params.modality === 'ha' && this.params.haChapter === 'ha_indications');
+
+    if (inSplitChapter && this.onDoubleClickPaneCallback) {
       const side = e.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
       this.onDoubleClickPaneCallback(side);
       return;
     }
 
-    if (this.currentChapter === 'mechanism' && this.onToggleMechViewModeCallback) {
+    // PRP Mechanism Macro <-> Micro double-click
+    if (this.params.modality === 'prp' && this.params.chapter === 'mechanism' && this.onToggleMechViewModeCallback) {
       if (this.params.mechViewMode === 'micro') {
         this.onToggleMechViewModeCallback('macro');
         return;
@@ -197,12 +234,39 @@ export class PrpSceneEngine {
           curr = curr.parent;
         }
       }
+      return;
+    }
+
+    // HA Mechanism Macro <-> Micro double-click
+    if (this.params.modality === 'ha' && this.params.haChapter === 'ha_mechanism' && this.onToggleHaViewModeCallback) {
+      if (this.params.haViewMode === 'micro') {
+        this.onToggleHaViewModeCallback('macro');
+        return;
+      }
+      this.updatePointerNdc(e.clientX, e.clientY, rect);
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      const hits = this.raycaster.intersectObjects(this.haMechanismScene.group.children, true);
+      const haTargetIds = new Set(['ha_gel_cushion', 'ha_cartilage_film']);
+      for (const h of hits) {
+        if (!h.object.visible) continue;
+        let curr: THREE.Object3D | null = h.object;
+        while (curr && curr !== this.haMechanismScene.group) {
+          if (!curr.visible) break;
+          if (
+            curr.userData?.haDoubleClickTarget === true ||
+            (typeof curr.userData?.inspectId === 'string' && haTargetIds.has(curr.userData.inspectId))
+          ) {
+            this.onToggleHaViewModeCallback('micro');
+            return;
+          }
+          curr = curr.parent;
+        }
+      }
     }
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
-    // User manual orbit cancels automatic camera transition
     this.camGoalPos = null;
     this.camGoalTarget = null;
   };
@@ -231,7 +295,14 @@ export class PrpSceneEngine {
   };
 
   private updatePointerNdc(clientX: number, clientY: number, rect: DOMRect): void {
-    const isSplit = this.currentChapter === 'indications' && this.params.indicationViewMode === 'split';
+    const isSplit =
+      (this.params.modality === 'prp' &&
+        this.params.chapter === 'indications' &&
+        this.params.indicationViewMode === 'split') ||
+      (this.params.modality === 'ha' &&
+        this.params.haChapter === 'ha_indications' &&
+        this.params.haIndicationViewMode === 'split');
+
     if (isSplit) {
       const relX = clientX - rect.left;
       const halfW = rect.width / 2;
@@ -263,7 +334,17 @@ export class PrpSceneEngine {
   }
 
   private getActiveGroup(): THREE.Group {
-    switch (this.currentChapter) {
+    if (this.params.modality === 'ha') {
+      switch (this.params.haChapter) {
+        case 'ha_procedure':
+          return this.haProcedureScene.group;
+        case 'ha_mechanism':
+          return this.haMechanismScene.group;
+        case 'ha_indications':
+          return this.haIndicationsScene.group;
+      }
+    }
+    switch (this.params.chapter) {
       case 'preparation':
         return this.prepScene.group;
       case 'mechanism':
@@ -274,26 +355,62 @@ export class PrpSceneEngine {
   }
 
   private syncVisibility(): void {
-    this.prepScene.group.visible = this.currentChapter === 'preparation';
-    this.mechScene.group.visible = this.currentChapter === 'mechanism';
-    this.indicationsScene.group.visible = this.currentChapter === 'indications';
+    const isPrp = this.params.modality !== 'ha';
+    const isHa = this.params.modality === 'ha';
+
+    this.prepScene.group.visible = isPrp && this.params.chapter === 'preparation';
+    this.mechScene.group.visible = isPrp && this.params.chapter === 'mechanism';
+    this.indicationsScene.group.visible = isPrp && this.params.chapter === 'indications';
+
+    this.haProcedureScene.group.visible = isHa && this.params.haChapter === 'ha_procedure';
+    this.haMechanismScene.group.visible = isHa && this.params.haChapter === 'ha_mechanism';
+    this.haIndicationsScene.group.visible = isHa && this.params.haChapter === 'ha_indications';
   }
 
   public updateParams(next: EngineSceneParams): void {
-    const chapterChanged = next.chapter !== this.currentChapter;
-    const indicationChanged = next.indicationId !== this.params.indicationId;
-    const mechViewChanged = next.mechViewMode !== this.params.mechViewMode;
+    const prev = this.params;
+    const modalityChanged = next.modality !== prev.modality;
+    const prpChapterChanged = next.chapter !== prev.chapter;
+    const prpIndChanged = next.indicationId !== prev.indicationId;
+    const prpMechViewChanged = next.mechViewMode !== prev.mechViewMode;
+
+    const haChapterChanged = next.haChapter !== prev.haChapter;
+    const haIndChanged = next.haIndicationId !== prev.haIndicationId;
+    const haViewChanged = next.haViewMode !== prev.haViewMode;
+
     this.params = { ...next };
-    this.currentChapter = next.chapter;
     this.syncVisibility();
     this.mechScene.setViewMode(next.mechViewMode);
-    this.controls.minDistance = next.chapter === 'mechanism' && next.mechViewMode === 'micro' ? 1.8 : 2.4;
+    this.haMechanismScene.setViewMode(next.haViewMode);
 
-    if (chapterChanged) {
+    const isMicroPrp = next.modality === 'prp' && next.chapter === 'mechanism' && next.mechViewMode === 'micro';
+    const isMicroHa = next.modality === 'ha' && next.haChapter === 'ha_mechanism' && next.haViewMode === 'micro';
+    this.controls.minDistance = isMicroPrp || isMicroHa ? 1.8 : 2.4;
+
+    if (next.modality === 'ha') {
+      if (modalityChanged || haChapterChanged) {
+        this.applyDefaultHaCamera(next.haChapter, next.haIndicationId, next.haViewMode);
+      } else if (next.haChapter === 'ha_indications' && haIndChanged) {
+        this.applyDefaultHaCamera('ha_indications', next.haIndicationId, next.haViewMode);
+      } else if (next.haChapter === 'ha_mechanism' && haViewChanged) {
+        if (next.haViewMode === 'micro') {
+          this.camera.position.set(0.25, 1.4, 5.6);
+          this.controls.target.set(0, 0, 0);
+          this.applyDefaultHaCamera('ha_mechanism', next.haIndicationId, 'micro');
+        } else {
+          this.camera.position.set(0.4, 0.5, 3.2);
+          this.controls.target.set(0, 0.05, 0);
+          this.applyDefaultHaCamera('ha_mechanism', next.haIndicationId, 'macro');
+        }
+      }
+      return;
+    }
+
+    if (modalityChanged || prpChapterChanged) {
       this.applyDefaultCamera(next.chapter, next.indicationId, next.mechViewMode);
-    } else if (next.chapter === 'indications' && indicationChanged) {
+    } else if (next.chapter === 'indications' && prpIndChanged) {
       this.applyDefaultCamera('indications', next.indicationId, next.mechViewMode);
-    } else if (next.chapter === 'mechanism' && mechViewChanged) {
+    } else if (next.chapter === 'mechanism' && prpMechViewChanged) {
       if (next.mechViewMode === 'micro') {
         this.camera.position.set(0.35, 1.75, 6.2);
         this.controls.target.set(0, 0, 0);
@@ -317,9 +434,91 @@ export class PrpSceneEngine {
     }
   }
 
+  public applyDefaultHaCamera(
+    haChapter: HaChapterId,
+    haIndicationId: HaIndicationId,
+    haViewMode: MechViewMode = this.params.haViewMode
+  ): void {
+    const presets = this.getHaCameraPresets(haChapter, haIndicationId, haViewMode);
+    if (presets.length > 0) {
+      this.setCameraPreset(presets[0]);
+    }
+  }
+
   public setCameraPreset(preset: CameraPreset): void {
     this.camGoalPos = new THREE.Vector3(...preset.position);
     this.camGoalTarget = new THREE.Vector3(...preset.target);
+  }
+
+  public getHaCameraPresets(
+    haChapter: HaChapterId,
+    haIndicationId: HaIndicationId,
+    haViewMode: MechViewMode = 'macro'
+  ): CameraPreset[] {
+    if (haChapter === 'ha_procedure') {
+      return [
+        { id: 'ha_overview', label: '全景视角', position: [0.2, 1.35, 6.9], target: [0, 0.1, 0] },
+        { id: 'ha_plane', label: '滑囊平面', position: [-0.8, 0.95, 4.9], target: [0.1, -0.55, 0] },
+        { id: 'ha_top', label: '凝胶铺展', position: [0.3, 2.4, 4.6], target: [0.1, -0.6, 0] },
+      ];
+    }
+    if (haChapter === 'ha_mechanism') {
+      if (haViewMode === 'micro') {
+        return [
+          { id: 'ha_micro_overview', label: '分子纵览', position: [0.1, 1.15, 5.1], target: [0, 0, 0] },
+          { id: 'ha_micro_gap', label: '滑动界面', position: [0.25, 0.35, 3.2], target: [0, 0, 0] },
+          { id: 'ha_micro_angle', label: '俯斜剖面', position: [2.8, 1.85, 3.1], target: [0, 0, 0] },
+        ];
+      }
+      return [
+        { id: 'ha_knee_front', label: '关节间隙', position: [1.35, 0.38, 4.05], target: [0, 0.04, 0] },
+        { id: 'ha_knee_med', label: '软骨涂覆', position: [3.2, 0.4, 2.15], target: [0, 0.04, 0] },
+        { id: 'ha_knee_lat', label: '外侧视野', position: [-3.1, 0.42, 2.3], target: [0, 0.04, 0] },
+      ];
+    }
+
+    // ha_indications
+    if (haIndicationId === 'knee_ia') {
+      return [
+        { id: 'knee_ant', label: '前内关节隙', position: [1.55, 0.4, 4.0], target: [0, 0.04, 0] },
+        { id: 'knee_front', label: '正前视角', position: [0.0, 0.35, 4.35], target: [0, 0.04, 0] },
+        { id: 'knee_med', label: '内髁缓冲', position: [3.35, 0.4, 2.05], target: [0, 0.04, 0] },
+      ];
+    }
+    if (haIndicationId === 'ankle_ia') {
+      return [
+        { id: 'ankle_ant_obq', label: '胫距前外位', position: [-2.2, 0.65, 3.5], target: [0, 0.04, 0.1] },
+        { id: 'ankle_front', label: '踝前正位', position: [0.15, 0.55, 3.95], target: [0, 0.04, 0.1] },
+        { id: 'ankle_lat', label: '外侧纵剖', position: [-3.8, 0.4, 0.8], target: [0, 0.04, 0.1] },
+      ];
+    }
+    if (haIndicationId === 'subacromial_bursa') {
+      return [
+        { id: 'subacromial_obq', label: '肩峰下滑囊位', position: [-1.85, 1.75, 2.15], target: [-0.15, 0.18, -0.05] },
+        { id: 'subacromial_close', label: '囊腔分离特写', position: [-1.45, 0.85, 1.35], target: [-0.26, 0.21, -0.08] },
+        { id: 'subacromial_post', label: '后上方视角', position: [-1.8, 1.8, -2.05], target: [-0.05, 0.15, 0] },
+      ];
+    }
+    if (haIndicationId === 'trochanteric_bursa') {
+      return [
+        { id: 'tro_lat_ant', label: '大转子前外位', position: [-2.7, 0.55, 3.1], target: [-0.18, 0, 0] },
+        { id: 'tro_lat', label: '髋外侧正位', position: [-3.9, 0.35, 0.45], target: [-0.18, 0, 0] },
+        { id: 'tro_sup', label: '滑囊俯斜位', position: [-2.2, 2.1, 2.3], target: [-0.18, 0, 0] },
+      ];
+    }
+    if (haIndicationId === 'peritendinous') {
+      return [
+        { id: 'peritend_postlat', label: '腱周后外位', position: [-3.8, 0.55, -3.5], target: [0, 0, 0] },
+        { id: 'peritend_post', label: '正后包裹袖', position: [-0.1, 0.45, -4.45], target: [0, 0, 0] },
+        { id: 'peritend_lat', label: '外侧纵切', position: [-4.4, 0.35, 0.4], target: [0, 0, 0] },
+      ];
+    }
+    // periligamentous
+    return [
+      { id: 'perilig_antlat', label: '外踝韧带周缘', position: [-3.75, 0.72, 3.15], target: [0, 0, 0] },
+      { id: 'perilig_lat', label: '外侧特写', position: [-4.15, 0.35, 0.5], target: [0, 0, 0] },
+      { id: 'perilig_ant', label: '正前视角', position: [-0.85, 0.72, 4.2], target: [0, 0, 0] },
+    ];
   }
 
   public getCameraPresets(
@@ -405,7 +604,6 @@ export class PrpSceneEngine {
           { id: 'top', label: '骨盆俯视', position: [0, 4.6, -1.8], target: [0, 0, 0] },
         ];
       }
-      // cartilage (exposed femoral condyles)
       return [
         { id: 'anteroinferior', label: '股骨髁暴露位', position: [1.6, 0.35, 4.1], target: [0, 0.05, 0] },
         { id: 'front', label: '正前视角', position: [0.0, 0.25, 4.4], target: [0, 0.05, 0] },
@@ -425,6 +623,41 @@ export class PrpSceneEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+  }
+
+  private renderSinglePass(w: number, h: number, fn: () => void): void {
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, w, h);
+    if (Math.abs(this.camera.aspect - w / h) > 0.001) {
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+    }
+    fn();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private renderSplitPass(
+    w: number,
+    h: number,
+    renderSide: (mode: 'treated' | 'untreated') => void
+  ): void {
+    const halfW = Math.max(1, Math.floor(w / 2));
+    const halfAspect = halfW / h;
+    if (Math.abs(this.camera.aspect - halfAspect) > 0.001) {
+      this.camera.aspect = halfAspect;
+      this.camera.updateProjectionMatrix();
+    }
+    this.renderer.setScissorTest(true);
+
+    this.renderer.setViewport(0, 0, halfW, h);
+    this.renderer.setScissor(0, 0, halfW, h);
+    renderSide('treated');
+    this.renderer.render(this.scene, this.camera);
+
+    this.renderer.setViewport(halfW, 0, w - halfW, h);
+    this.renderer.setScissor(halfW, 0, w - halfW, h);
+    renderSide('untreated');
+    this.renderer.render(this.scene, this.camera);
   }
 
   private startLoop(): void {
@@ -447,79 +680,84 @@ export class PrpSceneEngine {
       const w = this.container.clientWidth || 800;
       const h = this.container.clientHeight || 600;
 
-      if (this.currentChapter === 'preparation') {
-        this.renderer.setScissorTest(false);
-        this.renderer.setViewport(0, 0, w, h);
-        if (Math.abs(this.camera.aspect - w / h) > 0.001) {
-          this.camera.aspect = w / h;
-          this.camera.updateProjectionMatrix();
+      if (this.params.modality === 'ha') {
+        if (this.params.haChapter === 'ha_procedure') {
+          this.renderSinglePass(w, h, () =>
+            this.haProcedureScene.update(this.params.haPrepProgress, this.params.haFormulation, elapsed)
+          );
+        } else if (this.params.haChapter === 'ha_mechanism') {
+          this.renderSinglePass(w, h, () =>
+            this.haMechanismScene.update(
+              this.params.haTimelineDay,
+              this.params.haLayers,
+              this.params.haCompareMode,
+              this.params.haViewMode,
+              elapsed
+            )
+          );
+        } else if (this.params.haChapter === 'ha_indications') {
+          if (this.params.haIndicationViewMode === 'split') {
+            this.renderSplitPass(w, h, (mode) =>
+              this.haIndicationsScene.update(
+                this.params.haIndicationId,
+                this.params.haIndicationRepair,
+                this.params.haShowNeedle,
+                mode,
+                elapsed
+              )
+            );
+          } else {
+            this.renderSinglePass(w, h, () =>
+              this.haIndicationsScene.update(
+                this.params.haIndicationId,
+                this.params.haIndicationRepair,
+                this.params.haShowNeedle,
+                this.params.haIndicationViewMode === 'untreated' ? 'untreated' : 'treated',
+                elapsed
+              )
+            );
+          }
         }
-        this.prepScene.update(this.params.prepProgress, this.params.formulation, elapsed, dt);
-        this.renderer.render(this.scene, this.camera);
-      } else if (this.currentChapter === 'mechanism') {
-        this.renderer.setScissorTest(false);
-        this.renderer.setViewport(0, 0, w, h);
-        if (Math.abs(this.camera.aspect - w / h) > 0.001) {
-          this.camera.aspect = w / h;
-          this.camera.updateProjectionMatrix();
-        }
-        this.mechScene.update(
-          this.params.timelineDay,
-          this.params.timelinePhase,
-          this.params.mechLayers,
-          this.params.mechCompareMode,
-          this.params.mechViewMode,
-          elapsed
+        return;
+      }
+
+      // PRP rendering paths
+      if (this.params.chapter === 'preparation') {
+        this.renderSinglePass(w, h, () =>
+          this.prepScene.update(this.params.prepProgress, this.params.formulation, elapsed, dt)
         );
-        this.renderer.render(this.scene, this.camera);
-      } else if (this.currentChapter === 'indications') {
+      } else if (this.params.chapter === 'mechanism') {
+        this.renderSinglePass(w, h, () =>
+          this.mechScene.update(
+            this.params.timelineDay,
+            this.params.timelinePhase,
+            this.params.mechLayers,
+            this.params.mechCompareMode,
+            this.params.mechViewMode,
+            elapsed
+          )
+        );
+      } else if (this.params.chapter === 'indications') {
         if (this.params.indicationViewMode === 'split') {
-          const halfW = Math.max(1, Math.floor(w / 2));
-          const halfAspect = halfW / h;
-          if (Math.abs(this.camera.aspect - halfAspect) > 0.001) {
-            this.camera.aspect = halfAspect;
-            this.camera.updateProjectionMatrix();
-          }
-          this.renderer.setScissorTest(true);
-
-          // Left half: PRP 靶向干预
-          this.renderer.setViewport(0, 0, halfW, h);
-          this.renderer.setScissor(0, 0, halfW, h);
-          this.indicationsScene.update(
-            this.params.indicationId,
-            this.params.indicationRepair,
-            this.params.showNeedleGuide,
-            'treated',
-            elapsed
+          this.renderSplitPass(w, h, (mode) =>
+            this.indicationsScene.update(
+              this.params.indicationId,
+              this.params.indicationRepair,
+              this.params.showNeedleGuide,
+              mode,
+              elapsed
+            )
           );
-          this.renderer.render(this.scene, this.camera);
-
-          // Right half: 未干预自然转归
-          this.renderer.setViewport(halfW, 0, w - halfW, h);
-          this.renderer.setScissor(halfW, 0, w - halfW, h);
-          this.indicationsScene.update(
-            this.params.indicationId,
-            this.params.indicationRepair,
-            this.params.showNeedleGuide,
-            'untreated',
-            elapsed
-          );
-          this.renderer.render(this.scene, this.camera);
         } else {
-          this.renderer.setScissorTest(false);
-          this.renderer.setViewport(0, 0, w, h);
-          if (Math.abs(this.camera.aspect - w / h) > 0.001) {
-            this.camera.aspect = w / h;
-            this.camera.updateProjectionMatrix();
-          }
-          this.indicationsScene.update(
-            this.params.indicationId,
-            this.params.indicationRepair,
-            this.params.showNeedleGuide,
-            this.params.indicationViewMode === 'untreated' ? 'untreated' : 'treated',
-            elapsed
+          this.renderSinglePass(w, h, () =>
+            this.indicationsScene.update(
+              this.params.indicationId,
+              this.params.indicationRepair,
+              this.params.showNeedleGuide,
+              this.params.indicationViewMode === 'untreated' ? 'untreated' : 'treated',
+              elapsed
+            )
           );
-          this.renderer.render(this.scene, this.camera);
         }
       }
     };

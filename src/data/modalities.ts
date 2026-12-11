@@ -23,11 +23,11 @@ export const TREATMENT_MODALITIES: ModalityPortMeta[] = [
   {
     id: 'ha',
     shortLabel: '玻璃酸钠',
-    fullName: '玻璃酸钠（关节腔黏弹性补充）',
-    status: 'planned',
-    scopeTag: '端口预留 · 润滑缓冲',
-    briefNote: '关节腔内机械润滑与震荡缓冲，减轻关节面摩擦并保护残留软骨（该模块 3D 演示端口已预留）。',
-    primaryRole: '关节润滑 · 机械减震',
+    fullName: '玻璃酸钠（关节润滑与滑囊/腱周防粘连）',
+    status: 'active',
+    scopeTag: '润滑减震 · 滑动防粘连',
+    briefNote: '关节腔内黏弹性润滑减震，及肩峰下滑囊、外周滑囊、肌腱韧带周围物理隔离防粘连。',
+    primaryRole: '黏弹性缓冲 · 滑囊腱周隔离 · 减少摩擦粘连',
   },
   {
     id: 'steroid',

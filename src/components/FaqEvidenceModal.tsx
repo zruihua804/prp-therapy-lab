@@ -1,21 +1,30 @@
 import React, { useState } from 'react';
 import { AlertTriangle, BookOpen, HelpCircle, ShieldCheck, X } from 'lucide-react';
+import type { TreatmentModalityId } from '../data/modalities';
+import { HA_CARE_GUIDELINES, HA_CLINICAL_REFERENCES, HA_PATIENT_FAQS } from '../data/haData';
 import { CARE_GUIDELINES, CLINICAL_REFERENCES, PATIENT_FAQS } from '../data/prpData';
 
 interface FaqEvidenceModalProps {
   open: boolean;
+  modality?: TreatmentModalityId;
   initialTab?: 'faq' | 'care' | 'evidence';
   onClose: () => void;
 }
 
 export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
   open,
+  modality = 'prp',
   initialTab = 'faq',
   onClose,
 }) => {
   const [tab, setTab] = useState<'faq' | 'care' | 'evidence'>(initialTab);
 
   if (!open) return null;
+
+  const isHa = modality === 'ha';
+  const faqs = isHa ? HA_PATIENT_FAQS : PATIENT_FAQS;
+  const guidelines = isHa ? HA_CARE_GUIDELINES : CARE_GUIDELINES;
+  const refs = isHa ? HA_CLINICAL_REFERENCES : CLINICAL_REFERENCES;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -28,8 +37,10 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
       >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <ShieldCheck size={17} style={{ color: 'var(--gold)' }} />
-            <strong style={{ fontSize: 14.5 }}>治疗须知与临床依据</strong>
+            <ShieldCheck size={17} style={{ color: isHa ? 'var(--violet)' : 'var(--gold)' }} />
+            <strong style={{ fontSize: 14.5 }}>
+              {isHa ? '玻璃酸钠 · 治疗须知与依据' : 'PRP · 治疗须知与临床依据'}
+            </strong>
           </div>
           <button type="button" className="inspect-close" onClick={onClose} aria-label="关闭弹窗">
             <X size={14} />
@@ -51,7 +62,7 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
             onClick={() => setTab('care')}
           >
             <AlertTriangle size={13} />
-            围注射期注意（禁 NSAIDs）
+            {isHa ? '术后铺展护理' : '围注射期注意（禁 NSAIDs）'}
           </button>
           <button
             type="button"
@@ -65,7 +76,7 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
 
         <div className="modal-body">
           {tab === 'faq' &&
-            PATIENT_FAQS.map((f) => (
+            faqs.map((f) => (
               <div key={f.id} className="card">
                 <div className="section-header">
                   <strong style={{ fontSize: 13 }}>{f.question}</strong>
@@ -82,18 +93,20 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
               <div
                 style={{
                   borderRadius: 8,
-                  border: '1px solid rgba(239, 68, 68, 0.45)',
-                  background: 'var(--red-soft)',
+                  border: isHa ? '1px solid rgba(167, 139, 250, 0.45)' : '1px solid rgba(239, 68, 68, 0.45)',
+                  background: isHa ? 'var(--violet-soft)' : 'var(--red-soft)',
                   padding: '9px 12px',
                   fontSize: 12.3,
                 }}
               >
-                <strong style={{ color: 'var(--red)', display: 'block', marginBottom: 2 }}>
-                  用药提示：围注射期避开 NSAIDs 类药物
+                <strong style={{ color: isHa ? 'var(--violet)' : 'var(--red)', display: 'block', marginBottom: 2 }}>
+                  {isHa ? '术后 48 小时温和活动铺展提示' : '用药提示：围注射期避开 NSAIDs 类药物'}
                 </strong>
-                布洛芬、双氯芬酸、扶他林、塞来昔布等非甾体抗炎药会抑制血小板聚集与脱颗粒，影响修复信号启动，建议注射前 5–7 天及注射后 1–2 周内暂停使用。
+                {isHa
+                  ? '注射玻璃酸钠无需抽血，也不限制正常抗炎镇痛药；但注射后 48 小时内请避免深蹲、跑跳及过头大重量发力，让凝胶平稳铺展并停留在靶区腔隙。'
+                  : '布洛芬、双氯芬酸、扶他林、塞来昔布等非甾体抗炎药会抑制血小板聚集与脱颗粒，影响修复信号启动，建议注射前 5–7 天及注射后 1–2 周内暂停使用。'}
               </div>
-              {CARE_GUIDELINES.map((g) => (
+              {guidelines.map((g) => (
                 <div key={g.phase} className="card">
                   <div className="section-header">
                     <strong>{g.phase}</strong>
@@ -115,7 +128,7 @@ export const FaqEvidenceModal: React.FC<FaqEvidenceModalProps> = ({
           )}
 
           {tab === 'evidence' &&
-            CLINICAL_REFERENCES.map((r) => (
+            refs.map((r) => (
               <div key={r.id} className="card">
                 <strong style={{ fontSize: 12.6, color: 'var(--accent)' }}>{r.citation}</strong>
                 <div className="body-copy" style={{ fontSize: 12.2 }}>

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { TREATMENT_MODALITIES } from '../data/modalities';
 import {
+  HA_CHAPTER_META,
+  HA_INDICATIONS,
+  HA_MECHANISM_PILLARS,
+  HA_PROCEDURE_STAGES,
+  evaluateHaMetricsAtDay,
+} from '../data/haData';
+import {
   CENTRIFUGAL_LAYERS,
   CHAPTER_META,
   INDICATIONS,
@@ -11,11 +18,30 @@ import {
 import { dayToProgress, evaluateEfficacyAtDay, formatDayLabel, progressToDay } from '../model/efficacyModel';
 
 describe('PRP Efficacy Model, Modalities & Clinical Data', () => {
-  it('exposes PRP plus reserved clinic injection modality ports (HA, Steroid, Prolotherapy)', () => {
+  it('exposes PRP & HA active plus Steroid and Prolotherapy clinic injection modality ports', () => {
     const ids = TREATMENT_MODALITIES.map((m) => m.id);
     expect(ids).toEqual(['prp', 'ha', 'steroid', 'prolotherapy']);
     expect(TREATMENT_MODALITIES.find((m) => m.id === 'prp')?.status).toBe('active');
-    expect(TREATMENT_MODALITIES.filter((m) => m.status === 'planned')).toHaveLength(3);
+    expect(TREATMENT_MODALITIES.find((m) => m.id === 'ha')?.status).toBe('active');
+    expect(TREATMENT_MODALITIES.filter((m) => m.status === 'planned')).toHaveLength(2);
+  });
+
+  it('covers HA chapters, stages, mechanism pillars, 6 clinic sites, and day metrics', () => {
+    expect(HA_CHAPTER_META.map((c) => c.id)).toEqual(['ha_procedure', 'ha_mechanism', 'ha_indications']);
+    expect(HA_PROCEDURE_STAGES).toHaveLength(3);
+    expect(HA_MECHANISM_PILLARS).toHaveLength(4);
+    expect(HA_INDICATIONS.map((i) => i.id)).toEqual([
+      'knee_ia',
+      'ankle_ia',
+      'subacromial_bursa',
+      'trochanteric_bursa',
+      'peritendinous',
+      'periligamentous',
+    ]);
+    const d0 = evaluateHaMetricsAtDay(0);
+    const d28 = evaluateHaMetricsAtDay(28);
+    expect(d28.lubrication).toBeGreaterThan(d0.lubrication);
+    expect(d28.irritation).toBeLessThan(d0.irritation);
   });
 
   it('covers all 9 sports-medicine clinic indications with concise clinical and untreated outcomes', () => {
